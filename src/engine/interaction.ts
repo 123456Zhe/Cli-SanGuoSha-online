@@ -2,8 +2,8 @@ import type { Card, CardType } from "./cards.js";
 
 export type ResponseKind = "dodge" | "slash" | "negate" | "peach";
 
-/** 可选牌来源：手牌 / 木牛流马内存牌 / 装备区（"弃置任意张牌"类技能会给出装备区选项）。 */
-export type CardOrigin = "hand" | "treasure" | "equip";
+/** 可选牌来源：手牌 / 木牛流马内存牌 / 装备区（"弃置任意张牌"类技能会给出装备区选项）/ 牌堆顶（Phase 11：傲才类"观看牌堆顶并用其中牌响应"，须带 `viaSkill` 凭据）。 */
+export type CardOrigin = "hand" | "treasure" | "equip" | "deck";
 export type CardSuit = Card["suit"];
 
 export type CardSource = {

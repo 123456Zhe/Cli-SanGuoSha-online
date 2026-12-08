@@ -21,9 +21,12 @@ import {
 import {
   canReachForDistanceOneTrick as canReachForDistanceOneTrickImpl,
   canReachForSlash as canReachForSlashImpl,
+  computeDistance as computeDistanceImpl,
   createCard as createCardImpl,
   discardSelfCards as discardSelfCardsImpl,
   expandSlashTargets as expandSlashTargetsImpl,
+  getAttackRange as getAttackRangeImpl,
+  getPlayerKingdom as getPlayerKingdomImpl,
   removeRandomCardFromPlayer as removeRandomCardFromPlayerImpl,
   ResolveContext,
   resolveArrowRain as resolveArrowRainImpl,
@@ -48,7 +51,7 @@ import {
 import { createSkillHooks, SkillHooksContext } from "./skill-hooks.js";
 import type { SkillConversion } from "./skill-registry.js";
 import type { SlashKind } from "./card-utils.js";
-import { getHandLimit } from "./skill-rules.js";
+import { getHandLimit, getSkillRules } from "./skill-rules.js";
 import {
   canPlaySlashInTurn as canPlaySlashInTurnImpl,
   canUseAssault as canUseAssaultImpl,
@@ -66,6 +69,8 @@ import {
   isSkillUsedThisRound as playerIsSkillUsedThisRound,
   markSkillUsed as playerMarkSkillUsed,
   markSkillUsedThisRound as playerMarkSkillUsedThisRound,
+  noteSlashUsed as noteSlashUsedImpl,
+  pindian as pindianImpl,
   resetTurnSkillState as playerResetTurnSkillState,
   shouldActivateOptionalEffect as playerShouldActivateOptionalEffect,
   SkillUseContext,
@@ -93,6 +98,7 @@ import {
   SkillId,
   SkillName,
   SkillTrigger,
+  SlashBonus,
   TurnPhase,
 } from "./types.js";
 
@@ -125,8 +131,14 @@ import {
   checkLianYing as checkLianYingImpl,
   takeRandomHandCard as takeRandomHandCardImpl,
   drawTopCards as drawTopCardsImpl,
+  peekTopCards as peekTopCardsImpl,
+  peekBottomCards as peekBottomCardsImpl,
+  drawBottomCards as drawBottomCardsImpl,
   placeCardsOnTop as placeCardsOnTopImpl,
   placeCardsOnBottom as placeCardsOnBottomImpl,
+  giveCards as giveCardsImpl,
+  healPlayer as healPlayerImpl,
+  loseHp as loseHpImpl,
   emitSkillTrigger as emitSkillTriggerImpl,
   applyDamage as applyDamageImpl,
   isKongChengProtected as isKongChengProtectedImpl,
@@ -238,6 +250,21 @@ export class SanGuoGame {
   /** 本回合是否"打出"过杀（响应决斗/南蛮等），与 `slashUsedThisTurn`（使用）分开计数。 */
   private slashPlayedThisTurn: boolean;
 
+  /** Phase 11：本回合内各玩家已使用的【杀】次数（按玩家计；忠勇追杀等"他人回合内用杀"也要单独计数）。 */
+  private slashUsedCountThisTurn: Map<string, number>;
+
+  /** Phase 11：本回合内各玩家登记的【杀】动态加成（天义/枪舞/诈降等；回合开始时清空）。 */
+  private slashBonusThisTurn: Map<string, SlashBonus[]>;
+
+  /** Phase 11：本回合内"距离视为指定值"的改写（奋迅；attackerId → targetId → 距离，双向存储）。 */
+  private distanceOverrideThisTurn: Map<string, Map<string, number>>;
+
+  /** Phase 11：本回合内被禁"对其他角色使用牌"的玩家（自守第 1 版/雉盗）。 */
+  private cannotTargetOthersThisTurn: Set<string>;
+
+  /** Phase 11：本回合内被禁使用【杀】的玩家（天义拼点落败）。 */
+  private slashBannedThisTurn: Set<string>;
+
   /** 本回合已获得"下一张杀伤害+1"的玩家（酒方法Ⅰ） */
   private wineBuffPlayerIds: Set<string>;
   /** 本回合已使用过酒（方法Ⅰ）的玩家，每回合限一次 */
@@ -306,6 +333,11 @@ export class SanGuoGame {
     this.phase = TurnPhase.Draw;
     this.slashUsedThisTurn = false;
     this.slashPlayedThisTurn = false;
+    this.slashUsedCountThisTurn = new Map();
+    this.slashBonusThisTurn = new Map();
+    this.distanceOverrideThisTurn = new Map();
+    this.cannotTargetOthersThisTurn = new Set();
+    this.slashBannedThisTurn = new Set();
     this.wineBuffPlayerIds = new Set();
     this.wineUsedPlayerIds = new Set();
     this.winner = null;
@@ -839,8 +871,8 @@ export class SanGuoGame {
     return finishTurnImpl(this as unknown as TurnFlowContext, player);
   }
 
-  private findTargetsByCard(playerId: string, cardType: CardType): string[] {
-    return findTargetsByCardImpl(this as unknown as PlayEnumerateContext, playerId, cardType);
+  private findTargetsByCard(playerId: string, cardType: CardType, card?: Card): string[] {
+    return findTargetsByCardImpl(this as unknown as PlayEnumerateContext, playerId, cardType, card);
   }
 
   private drawCards(playerId: string, count: number): number {
@@ -922,6 +954,108 @@ export class SanGuoGame {
 
   private placeCardsOnBottom(cards: Card[]): void {
     return placeCardsOnBottomImpl(this as unknown as CardZonesContext, cards);
+  }
+
+  /** Phase 11：只看牌堆顶 N 张（不取走）。 */
+  private peekTopCards(count: number): Card[] {
+    return peekTopCardsImpl(this as unknown as CardZonesContext, count);
+  }
+
+  /** Phase 11：只看牌堆底 N 张（不取走）。 */
+  private peekBottomCards(count: number): Card[] {
+    return peekBottomCardsImpl(this as unknown as CardZonesContext, count);
+  }
+
+  /** Phase 11：从牌堆底取 N 张。 */
+  private drawBottomCards(count: number): Card[] {
+    return drawBottomCardsImpl(this as unknown as CardZonesContext, count);
+  }
+
+  /** Phase 11：把牌交给其他角色（发 `card_given`）。 */
+  private async giveCards(from: Player, to: Player, cards: Card[], reason: string, logs: string[]): Promise<void> {
+    return giveCardsImpl(this as unknown as CardZonesContext, from, to, cards, reason, logs);
+  }
+
+  /** Phase 11：回复体力（发 `heal`；返回实际回复量）。 */
+  private async healPlayer(
+    target: Player,
+    amount: number,
+    source: Player | null,
+    reason: string,
+    logs: string[],
+  ): Promise<number> {
+    return healPlayerImpl(this as unknown as CardZonesContext, target, amount, source, reason, logs);
+  }
+
+  /** Phase 11：失去体力（发 `hp_lost`；调用方随后结算死亡/胜负）。 */
+  private async loseHp(player: Player, amount: number, reason: string, logs: string[]): Promise<void> {
+    return loseHpImpl(this as unknown as CardZonesContext, player, amount, reason, logs);
+  }
+
+  /** Phase 11：记一次"本回合使用过【杀】"（按玩家计数；不计入次数的杀不计）。 */
+  private noteSlashUsed(player: Player, card?: Card): void {
+    return noteSlashUsedImpl(this as unknown as SkillUseContext, player, card);
+  }
+
+  /** Phase 11：拼点（双方随机亮一张手牌比点数，赢家获得两张拼点牌；结算后发 `pindian_resolved`）。 */
+  private async pindian(
+    initiator: Player,
+    target: Player,
+    logs: string[],
+  ): Promise<{ winner: Player; initiatorCard: Card; targetCard: Card } | null> {
+    const result = await pindianImpl(this as unknown as SkillUseContext, initiator, target, logs);
+    if (result) {
+      await this.emitSkillTrigger(
+        "pindian_resolved",
+        {
+          actor: initiator,
+          target,
+          winner: result.winner,
+          initiatorCard: result.initiatorCard,
+          targetCard: result.targetCard,
+          reason: "拼点",
+        },
+        logs,
+      );
+    }
+    return result;
+  }
+
+  /** Phase 11：登记本回合的【杀】动态加成（天义/枪舞/诈降等）。 */
+  private addSlashBonus(player: Player, bonus: SlashBonus): void {
+    const list = this.slashBonusThisTurn.get(player.id) ?? [];
+    list.push(bonus);
+    this.slashBonusThisTurn.set(player.id, list);
+  }
+
+  /** Phase 11：本回合内禁该角色使用【杀】（天义拼点落败）。 */
+  private banSlashForTurn(player: Player): void {
+    this.slashBannedThisTurn.add(player.id);
+  }
+
+  /** Phase 11：本回合内把两名角色的距离视为指定值（奋迅；双向存储）。 */
+  private setDistanceForTurn(attacker: Player, target: Player, distance: number): void {
+    const forward = this.distanceOverrideThisTurn.get(attacker.id) ?? new Map<string, number>();
+    forward.set(target.id, distance);
+    this.distanceOverrideThisTurn.set(attacker.id, forward);
+    const backward = this.distanceOverrideThisTurn.get(target.id) ?? new Map<string, number>();
+    backward.set(attacker.id, distance);
+    this.distanceOverrideThisTurn.set(target.id, backward);
+  }
+
+  /** Phase 11：本回合内该角色不能对其他角色使用牌（自守第 1 版/雉盗）。 */
+  private setCannotTargetOthers(player: Player): void {
+    this.cannotTargetOthersThisTurn.add(player.id);
+  }
+
+  /** Phase 11：查本回合是否已被禁指定他人。 */
+  private isTargetingOthersBlocked(player: Player): boolean {
+    return this.cannotTargetOthersThisTurn.has(player.id);
+  }
+
+  /** Phase 11：给目标的手牌上限加修正（流矢 -1；存在玩家对象上，快照/UI 与引擎一致）。 */
+  private addHandLimitDelta(target: Player, delta: number): void {
+    target.handLimitDeltaExtra = (target.handLimitDeltaExtra ?? 0) + delta;
   }
 
   private async emitSkillTrigger(trigger: SkillTrigger, payload: SkillEventPayload, logs: string[]): Promise<void> {
@@ -1104,8 +1238,28 @@ export class SanGuoGame {
     return cardNeedsTargetImpl(cardType);
   }
 
-  private canReachForSlash(attacker: Player, target: Player): boolean {
-    return canReachForSlashImpl(this as unknown as ResolveContext, attacker, target);
+  private canReachForSlash(attacker: Player, target: Player, card?: Card): boolean {
+    return canReachForSlashImpl(this as unknown as ResolveContext, attacker, target, card);
+  }
+
+  /** Phase 11：两名角色的距离（先查本回合距离改写，再按座位环 + 马匹 + 静态修正算）。 */
+  private getDistance(attacker: Player, target: Player): number {
+    return computeDistanceImpl(this as unknown as ResolveContext, attacker, target);
+  }
+
+  /** Phase 11：角色的攻击范围（武器决定）。 */
+  private getAttackRange(player: Player): number {
+    return getAttackRangeImpl(player);
+  }
+
+  /** Phase 11：按武将名取势力（内置与外部包通用）。 */
+  private getKingdom(player: Player): string {
+    return getPlayerKingdomImpl(this as unknown as ResolveContext, player);
+  }
+
+  /** Phase 11：存活角色的势力数（自守的 X）。 */
+  private countKingdoms(): number {
+    return new Set(this.players.filter((player) => player.alive).map((player) => this.getKingdom(player))).size;
   }
 
   private canReachForDistanceOneTrick(user: Player, target: Player): boolean {
@@ -1139,6 +1293,11 @@ export class SanGuoGame {
     target: Player,
     options: { kind?: SlashKind; card?: Card; fromSerpent?: boolean } = {},
   ): Promise<string[]> {
+    // Phase 11：经此入口的杀统一计入本回合使用次数（按玩家计；转换技不再另行记数，
+    // 避免 `resolveConversionUse` 与此处重复记两次）。
+    if (!getSkillRules(attacker).slashLimitExempt) {
+      this.noteSlashUsed(attacker, options.card);
+    }
     const logs = await this.resolveSlash(attacker, target, options.fromSerpent ?? false, options.kind ?? "normal", options.card);
     logs.push(...(await this.resolveDeaths()));
     logs.push(...this.resolveWinner());
@@ -1200,7 +1359,7 @@ export class SanGuoGame {
     return resolveSingleDelayedJudgmentImpl(this as unknown as ResolveContext, player, index);
   }
 
-  private resolvePeachGarden(user: Player): string[] {
+  private async resolvePeachGarden(user: Player): Promise<string[]> {
     return resolvePeachGardenImpl(this as unknown as ResolveContext, user);
   }
 

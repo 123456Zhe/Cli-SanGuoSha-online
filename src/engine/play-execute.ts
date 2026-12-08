@@ -24,9 +24,9 @@ import {
 export type PlayExecuteContext = {
   advanceIfCurrentPlayerDead(logs: string[]): Promise<void>;
   buildUsableSources(player: Player): Array<CardSource & { card: Card }>;
-  canPlaySlashInTurn(player: Player): boolean;
+  canPlaySlashInTurn(player: Player, card?: Card): boolean;
   canReachForDistanceOneTrick(user: Player, target: Player): boolean;
-  canReachForSlash(attacker: Player, target: Player): boolean;
+  canReachForSlash(attacker: Player, target: Player, card?: Card): boolean;
   canTakeStoredCard(card: Card): boolean;
   cardNeedsTarget(cardType: CardType): boolean;
   createCard(type: CardType, seed: string): Card;
@@ -38,12 +38,18 @@ export type PlayExecuteContext = {
   endPlayPhase(playerId: string): Promise<string[]>;
   expandSlashTargets(player: Player, primary: Player, isLastHandSlash: boolean): Promise<Player[]>;
   hasSkill(player: Player, skill: SkillName): boolean;
+  /** Phase 11：回复体力（发 `heal`；返回实际回复量）。 */
+  healPlayer(target: Player, amount: number, source: Player | null, reason: string, logs: string[]): Promise<number>;
   isDelayedTrickCard(cardType: CardType): boolean;
   isEquipCard(cardType: CardType): cardType is EquipCardType;
   isKongChengProtected(target: Player, cardType: CardType): boolean;
   isNonDelayedTrickCard(cardType: CardType): boolean;
   isSlashCard(cardType: CardType): boolean;
+  /** Phase 11：查本回合是否已被禁指定他人（自守第 1 版/雉盗）。 */
+  isTargetingOthersBlocked(player: Player): boolean;
   mustGetPlayer(id: string): Player;
+  /** Phase 11：记一次"本回合使用过【杀】"（按玩家计数；不计入次数的杀不计）。 */
+  noteSlashUsed(player: Player, card?: Card): void;
   oxStoredTurnMap(): Map<string, number>;
   phase: TurnPhase;
   players: Player[];
@@ -72,7 +78,7 @@ export type PlayExecuteContext = {
   resolveFireAttack(user: Player, target: Player, usedCard: Card): Promise<string[]>;
   resolveHarvest(user: Player): string[];
   resolveIronChain(user: Player, target: Player): Promise<string[]>;
-  resolvePeachGarden(user: Player): string[];
+  resolvePeachGarden(user: Player): Promise<string[]>;
   resolveSlash(
     attacker: Player,
     target: Player,
@@ -123,6 +129,12 @@ export async function playAction(
   if (!player.alive || player.id !== ctx.currentPlayer.id || ctx.phase !== TurnPhase.Play) {
     return [];
   }
+  // Phase 11：禁指定他人（自守第 1 版/雉盗）：本回合不能对其他角色使用牌。
+  // 覆盖全部用牌分支（转换/龙胆/武圣/蛇矛/木牛下牌/手牌）；木牛流马移动（-12）不是用牌，
+  // 主动技能（`action.type === "skill"`，上已返回）不是牌，均不拦截。
+  if (targetId && action.cardIndex !== -12 && ctx.isTargetingOthersBlocked(player) && targetId !== player.id) {
+    return [`${player.name} 本回合不能对其他角色使用牌`];
+  }
   if (action.cardIndex <= -10000) {
     // 外部武将包当牌转换（Phase 7）：手牌 `cardIndex = -10000 - 手牌下标`，
     // 木牛流马内牌 `cardIndex = -20000 - 木牛下标`（与响应侧同口径）。
@@ -169,7 +181,7 @@ export async function playAction(
     if (!converted || converted.type !== CardType.Dodge || !ctx.hasSkill(player, SkillName.LongDan)) {
       return ["使用卡牌失败"];
     }
-    if (!ctx.canPlaySlashInTurn(player)) {
+    if (!ctx.canPlaySlashInTurn(player, converted)) {
       return [`${player.name} 本回合已使用过杀`];
     }
     if (!targetId) {
@@ -179,7 +191,7 @@ export async function playAction(
     if (
       !target.alive ||
       target.id === player.id ||
-      !ctx.canReachForSlash(player, target) ||
+      !ctx.canReachForSlash(player, target, converted) ||
       ctx.isKongChengProtected(target, CardType.Slash)
     ) {
       return ["目标无效"];
@@ -189,7 +201,7 @@ export async function playAction(
       return ["使用卡牌失败"];
     }
     ctx.discardPile.push(used);
-    ctx.slashUsedThisTurn = true;
+    ctx.noteSlashUsed(player, used);
     const logs = [`${player.name} 发动${SkillName.LongDan}，将${CardType.Dodge}当${CardType.Slash}使用`];
     logs.push(...(await ctx.resolveSlash(player, target, false, slashKindOf(player, used.type), used)));
     logs.push(...(await ctx.resolveDeaths()));
@@ -223,7 +235,7 @@ export async function playAction(
     if (!converted || converted.type === CardType.Slash || converted.color !== "red" || !ctx.hasSkill(player, SkillName.WuSheng)) {
       return ["使用卡牌失败"];
     }
-    if (!ctx.canPlaySlashInTurn(player)) {
+    if (!ctx.canPlaySlashInTurn(player, converted)) {
       return [`${player.name} 本回合已使用过杀`];
     }
     if (!targetId) {
@@ -233,7 +245,7 @@ export async function playAction(
     if (
       !target.alive ||
       target.id === player.id ||
-      !ctx.canReachForSlash(player, target) ||
+      !ctx.canReachForSlash(player, target, converted) ||
       ctx.isKongChengProtected(target, CardType.Slash)
     ) {
       return ["目标无效"];
@@ -243,7 +255,7 @@ export async function playAction(
       return ["使用卡牌失败"];
     }
     ctx.discardPile.push(used);
-    ctx.slashUsedThisTurn = true;
+    ctx.noteSlashUsed(player, used);
     const logs = [`${player.name} 发动${SkillName.WuSheng}，将红色${used.type}当${CardType.Slash}使用`];
     logs.push(...(await ctx.resolveSlash(player, target, false, slashKindOf(player, used.type), used)));
     logs.push(...(await ctx.resolveDeaths()));
@@ -304,7 +316,7 @@ export async function playAction(
     const index = -1000 - action.cardIndex;
     const preview = player.treasureCards[index];
     // 木牛流马下的杀同样受每回合出杀次数限制（防客户端绕过可玩动作列表）
-    if (preview && ctx.isSlashCard(preview.type) && !ctx.canPlaySlashInTurn(player)) {
+    if (preview && ctx.isSlashCard(preview.type) && !ctx.canPlaySlashInTurn(player, preview)) {
       return [`${player.name} 本回合已使用过杀`];
     }
     const usedCard = player.treasureCards.splice(index, 1)[0];
@@ -317,7 +329,7 @@ export async function playAction(
     if (player.weapon !== CardType.SerpentSpear || player.hand.length < 2) {
       return [`${player.name} 当前无法发动丈八蛇矛`];
     }
-    if (ctx.slashUsedThisTurn && !getSkillRules(player).slashLimitExempt) {
+    if (!ctx.canPlaySlashInTurn(player)) {
       return [`${player.name} 本回合已使用过杀`];
     }
     if (!targetId) {
@@ -335,7 +347,7 @@ export async function playAction(
     const discardLogs: string[] = [];
     await ctx.discardCards([first, second], player, "弃置", discardLogs);
     if (!getSkillRules(player).slashLimitExempt) {
-      ctx.slashUsedThisTurn = true;
+      ctx.noteSlashUsed(player);
     }
     const logs = [
       `${player.name} 发动丈八蛇矛，弃置 ${first.type}、${second.type} 视为使用杀`,
@@ -350,9 +362,7 @@ export async function playAction(
   }
   if (
     ctx.isSlashCard(card.type) &&
-    ctx.slashUsedThisTurn &&
-    !getSkillRules(player).slashLimitExempt &&
-    player.weapon !== CardType.Crossbow
+    !ctx.canPlaySlashInTurn(player, card)
   ) {
     return [`${player.name} 本回合已使用过杀`];
   }
@@ -376,7 +386,7 @@ export async function playAction(
     if ((ctx.isSlashCard(card.type) || card.type === CardType.Duel) && ctx.isKongChengProtected(target, card.type)) {
       return [`${target.name} 的${SkillName.KongCheng}生效，无法成为目标`];
     }
-    if (ctx.isSlashCard(card.type) && !ctx.canReachForSlash(player, target)) {
+    if (ctx.isSlashCard(card.type) && !ctx.canReachForSlash(player, target, card)) {
       return ["目标超出攻击范围"];
     }
     if (isDistanceOneTrickCard(card.type) && !ctx.canReachForDistanceOneTrick(player, target)) {
@@ -427,14 +437,14 @@ export async function resolveUsedCard(
   }
   if (ctx.isSlashCard(usedCard.type) && targetId) {
     if (!getSkillRules(player).slashLimitExempt) {
-      ctx.slashUsedThisTurn = true;
+      ctx.noteSlashUsed(player, usedCard);
     }
     const slashTargets = await ctx.expandSlashTargets(player, ctx.mustGetPlayer(targetId), player.hand.length === 0);
     for (const slashTarget of slashTargets) {
       logs.push(...(await ctx.resolveSlash(player, slashTarget, false, slashKindOf(player, usedCard.type), usedCard)));
     }
   } else if (usedCard.type === CardType.Peach) {
-    player.hp = Math.min(player.maxHp, player.hp + 1);
+    await ctx.healPlayer(player, 1, player, "桃", logs);
     logs.push(`${player.name} 使用桃，回复 1 点体力`);
   } else if (usedCard.type === CardType.Wine) {
     // 方法Ⅰ：出牌阶段对自己使用，本回合下一张杀伤害+1（每回合限一次，由可玩动作列表保证）
@@ -468,7 +478,7 @@ export async function resolveUsedCard(
     if (await ctx.tryNegateGlobal(player, usedCard.type, logs)) {
       logs.push(`${player.name} 的${usedCard.type}被无懈可击抵消`);
     } else {
-      logs.push(...ctx.resolvePeachGarden(player));
+      logs.push(...(await ctx.resolvePeachGarden(player)));
     }
   } else if (usedCard.type === CardType.Harvest) {
     if (await ctx.tryNegateGlobal(player, usedCard.type, logs)) {

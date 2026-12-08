@@ -53,7 +53,17 @@
           "card_discarded",
           "discard_phase_start",
           "end_phase_start",
-          "provide_response"
+          "provide_response",
+          "play_phase_end",
+          "discard_phase_end",
+          "heal",
+          "judgment_resolved",
+          "slash_dodged",
+          "slash_additional_targets",
+          "card_given",
+          "game_start",
+          "hp_lost",
+          "pindian_resolved"
         ]
       },
       "description": "触发点/拦截点。写在这里的钩子只有代码技能能实现；声明式技能只表达「会在这个时机生效」供 AI 阅读。未知触发点会被 loader 静默丢弃。"

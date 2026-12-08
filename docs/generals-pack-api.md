@@ -60,7 +60,7 @@ type SkillModule = {
   displayName: string;
   kind: SkillKind;
   description: string;            // 必填：AI 与 UI 的唯一来源
-  triggers?: SkillTrigger[];      // 触发点/拦截点（共 16 个，见下表）
+  triggers?: SkillTrigger[];      // 触发点/拦截点（共 25 个，见下表）
   optional?: boolean;
   priority?: number;
   requiresTarget?: boolean;
@@ -90,7 +90,7 @@ type SkillModule = {
 | `before_damage` | 事件 | 造成伤害前 | — |
 | `after_damage` | 事件 | 造成伤害后 | — |
 | `judgment` | 拦截 | 判定牌已翻开并进入弃牌堆后、内置鬼才之前 | `judgmentCard`（换成别的牌 = 改判；替换牌须由钩子自己从原区域移除，引擎负责把它置入弃牌堆并记日志） |
-| `slash_targeted` | 拦截 | 杀已确定目标、目标尚未响应时 | `canceled = true` 取消本次杀 |
+| `slash_targeted` | 拦截 | 杀已确定目标、目标尚未响应时 | `canceled = true` 取消本次杀；`requireDodgeCount` 改写本次杀需闪张数（配 `requireDodgeCountLabel` 说明原因，如短兵令距离 1 的目标需 2 张闪） |
 | `hand_card_lost` | 事件 | 任何"失去手牌"路径（`removeHandCardAt`） | — |
 | `equip_lost` | 事件 | 装备离开装备区（被弃置/获得/替换） | — |
 | `card_used` | 事件 | 使用一张牌（`reason="使用"`）或打出一张响应牌（`reason="打出"`） | —（只读字段 `targets`：本次使用牌的目标，结算前填入；无目标的牌为空数组；全体锦囊按实际影响范围展开；`reason="打出"` 时不填） |
@@ -100,6 +100,16 @@ type SkillModule = {
 | `discard_phase_start` | 拦截 | 弃牌阶段入口 | `skipDiscardPhase = true` 跳过整个弃牌阶段（钩子自行处理"是否发动"询问） |
 | `end_phase_start` | 事件 | 结束阶段入口（弃牌阶段之后、回合结束之前） | — |
 | `provide_response` | 拦截 | 需要响应（闪/杀/无懈可击/桃）、**在"没有任何来源 → 判定无法响应"之前** | `responseSources`（就地 push 额外可选来源；push 的来源必须带 `viaSkill`，否则不被接受） |
+| `play_phase_end` | 事件 | 出牌阶段结束时（出牌阶段真正跑完才发；出牌阶段被跳过时不发） | — |
+| `discard_phase_end` | 事件 | 弃牌阶段结束时（弃牌结算完成后、结束阶段之前；跳过弃牌阶段时也发） | — |
+| `heal` | 事件 | 回复体力时（实际回复量 > 0 才发；`actor` 为回复来源，`target` 为被回复者，`amount` 为实际回复量） | — |
+| `judgment_resolved` | 事件 | 判定牌生效后（改判/鬼才之后、内置天妒之前） | —（钩子可按 id 从 `ctx.discardPile` 取走判定牌，如戏志才天妒） |
+| `slash_dodged` | 事件 | 【杀】被【闪】抵消后（闪避最终成立时；贯石斧强制命中、青龙偃月刀追加杀时不发；`via` 为 `"dodge"` / `"bagua"`） | — |
+| `slash_additional_targets` | 拦截 | 【杀】目标已定、结算之前 | `targets`（就地 push 追加目标；引擎只结算其中存活且非主目标的角色，如短兵/寄篱） |
+| `card_given` | 事件 | 把牌交给其他角色时（`actor` 为给牌者，`target` 为受牌者，`cards` 为给出的牌） | — |
+| `game_start` | 事件 | 对局开始时（发完初始手牌、第一回合开始之前；每名玩家各发一次，`actor` 为该玩家） | — |
+| `hp_lost` | 事件 | 失去体力时（`actor` 为失去者，`amount` 为失去量；与"受到伤害"不同，如苦肉/绝情） | — |
+| `pindian_resolved` | 事件 | 拼点结算后（拼点牌已交给赢家；`actor` 为拼点发起者，`target` 为另一方，`winner` 为赢家，`initiatorCard` / `targetCard` 为双方亮出的拼点牌） | —（钩子可按 id 从赢家手牌取走拼点牌，如太史慈酣战） |
 
 `provide_response` 让"手上没有闪但技能能变出闪"也能询问玩家。钩子 push 的来源形如：
 
@@ -231,6 +241,11 @@ handLimit: (player) => Math.max(0, player.maxHp - player.hp),
 代码技能只能用 `ctx`（`SkillModuleCtx = SkillUseContext & SkillHooksContext`，见 `skills.ts`、`skill-hooks.ts`）暴露的能力，禁止直接碰牌堆/手牌数组（只读遍历除外）。常用能力：
 
 - 摸牌/看牌：`drawCard` / `drawCards` / `drawTopCards` / `placeCardsOnTop` / `placeCardsOnBottom`。
+- 牌堆底（Phase 11）：`peekBottomCards`（只看不取）/ `drawBottomCards`（取牌）；牌堆顶只看：`peekTopCards`（不取走，傲才"观看牌堆顶"用）。
+- 势力/距离（Phase 11）：`getKingdom(player)` / `countKingdoms()`（存活势力数）/ `getDistance(attacker, target)` / `getAttackRange(player)` / `canReachForSlash(attacker, target, card?)`（可带本次杀牌，供条件型加成判断）。
+- 体力/给牌（Phase 11）：`healPlayer(target, amount, source, reason, logs)`（发 `heal`，返回实际回复量；桃/桃园/青囊/濒死救援都走这里）/ `loseHp(player, amount, reason, logs)`（发 `hp_lost`；调用方随后结算死亡/胜负）/ `giveCards(from, to, cards, reason, logs)`（发 `card_given`；给牌类技能一律走这里，不要直接 `target.hand.push`）。
+- 杀动态加成（Phase 11）：`addSlashBonus(player, bonus)`（本回合生效；`extraUses` 杀次数+1、`ignoreDistance` / `ignoreDistanceIf(card)` 无距离、`extraTargets` 额外目标数、`unrespondable` / `unrespondableIf(card)` 不可被响应、`uncountedIf(card)` 不计入次数；谓词收到本次杀牌，`undefined` = 无实体牌的杀）/ `banSlashForTurn(player)`（本回合禁该角色使用【杀】，优先于连弩/不计次数等豁免，如天义拼点落败）/ `setDistanceForTurn(attacker, target, distance)`（本回合距离视为指定值，双向生效）/ `setCannotTargetOthers(player)` + `isTargetingOthersBlocked(player)`（本回合禁对其他角色使用牌）/ `addHandLimitDelta(target, delta)`（目标手牌上限修正，如流矢 -1）。
+- 拼点（Phase 11）：`pindian(initiator, target, logs)`（双方各随机亮一张手牌比点数，赢家获得两张拼点牌；平局视为发起者没赢；任一方无手牌返回 null；结算后发 `pindian_resolved`）。
 - 交互：`decide(request)` + `nextInteractionId()` + `shouldActivateOptionalEffect`。
 - 弃牌/失去牌：`requestDiscardSelection` / `requestFlexibleDiscard` / `removeHandCardAt` / `removeUsableCardBySourceId` / `discardFromPlayerHand` / `discardSelfCards` / `discardCards`（牌因弃置/判定入堆的中央入口，见下）。
 - 伤害/死亡：`applyDamage`（随后必须自己结算死亡/胜负，见下）、`useSlash(attacker, target, {kind, card})`（完整结算一张杀：含闪响应/铁骑/藤甲/濒死/胜负/回合推进）。

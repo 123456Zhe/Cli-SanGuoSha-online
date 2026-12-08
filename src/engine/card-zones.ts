@@ -42,6 +42,12 @@ export type CardZonesContext = {
   drawCard(): Card | null;
   drawCards(playerId: string, count: number): number;
   emitSkillTrigger(trigger: SkillTrigger, payload: SkillEventPayload, logs: string[]): Promise<void>;
+  /** Phase 11：把牌交给其他角色（逐张移出手牌、发 `card_given`；调用方负责日志）。 */
+  giveCards(from: Player, to: Player, cards: Card[], reason: string, logs: string[]): Promise<void>;
+  /** Phase 11：回复体力（按上限封顶，实际回复 > 0 时发 `heal`；返回实际回复量）。 */
+  healPlayer(target: Player, amount: number, source: Player | null, reason: string, logs: string[]): Promise<number>;
+  /** Phase 11：失去体力（发 `hp_lost`；调用方负责随后结算死亡/胜负）。 */
+  loseHp(player: Player, amount: number, reason: string, logs: string[]): Promise<void>;
   hasSkill(player: Player, skill: SkillName): boolean;
   isSlashCard(cardType: CardType): boolean;
   mustGetPlayer(id: string): Player;
@@ -164,6 +170,12 @@ export async function drawJudgmentCard(
       }
     }
   }
+  // Phase 11：判定生效后（改判/鬼才之后、内置天妒之前；钩子可从弃牌堆取走判定牌，如戏志才天妒）。
+  await ctx.emitSkillTrigger(
+    "judgment_resolved",
+    { ...(owner ? { actor: owner } : {}), reason, card, judgmentCard: card },
+    logs,
+  );
   if (owner && ctx.hasSkill(owner, SkillName.TianDu) && await ctx.shouldActivateOptionalEffect(owner, SkillName.TianDu)) {
     const index = ctx.discardPile.findIndex((item) => item.id === card.id);
     if (index >= 0) {
@@ -258,6 +270,115 @@ export function drawTopCards(ctx: CardZonesContext, count: number): Card[] {
     drawn.push(card);
   }
   return drawn;
+}
+
+/** Phase 11：只看牌堆顶 N 张（不取走；返回牌堆顶起的牌，顺序即牌堆顺序）。 */
+export function peekTopCards(ctx: CardZonesContext, count: number): Card[] {
+  return ctx.deck.slice(0, Math.max(0, count));
+}
+
+/** Phase 11：只看牌堆底 N 张（不取走；返回牌堆底起的牌，顺序即牌堆顺序）。 */
+export function peekBottomCards(ctx: CardZonesContext, count: number): Card[] {
+  if (count <= 0) {
+    return [];
+  }
+  return ctx.deck.slice(-count);
+}
+
+/** Phase 11：从牌堆底取 N 张（牌堆空时先按摸牌口径把弃牌堆洗回牌堆）。 */
+export function drawBottomCards(ctx: CardZonesContext, count: number): Card[] {
+  const drawn: Card[] = [];
+  for (let i = 0; i < count; i += 1) {
+    if (ctx.deck.length === 0) {
+      if (ctx.discardPile.length === 0) {
+        break;
+      }
+      ctx.deck = shuffle(ctx.discardPile, ctx.rng);
+      ctx.discardPile = [];
+    }
+    const card = ctx.deck.pop();
+    if (!card) {
+      break;
+    }
+    drawn.push(card);
+  }
+  return drawn;
+}
+
+  /**
+   * Phase 11：把牌交给其他角色的中央入口——逐张从给牌者手牌移出（走 `removeHandCardAt`，
+   * 因此"失去手牌"钩子与连营正常触发），置入受牌者手牌，末尾发一次 `card_given`
+   * 触发点（`actor` 为给牌者，`target` 为受牌者，`cards` 为给出的牌，`reason` 为给牌原因，
+   * 如"仁德"/"遗计"/"反间"）。给牌类包技能一律走这里，不要直接 `target.hand.push`，
+   * 否则急援等"交给其他角色牌时"技能收不到触发点。
+   * 已上架的遗计/反间包仍直接移牌（历史遗留，待后续小改 retro-fit），
+   * 新包与内置仁德走本入口。
+   */
+export async function giveCards(
+  ctx: CardZonesContext,
+  from: Player,
+  to: Player,
+  cards: Card[],
+  reason: string,
+  logs: string[],
+): Promise<void> {
+  const given: Card[] = [];
+  for (const card of cards) {
+    const index = from.hand.findIndex((item) => item.id === card.id);
+    if (index < 0) {
+      continue;
+    }
+    const removed = await ctx.removeHandCardAt(from, index, logs);
+    if (!removed) {
+      continue;
+    }
+    to.hand.push(removed);
+    given.push(removed);
+  }
+  if (given.length > 0) {
+    await ctx.emitSkillTrigger("card_given", { actor: from, target: to, cards: given, reason }, logs);
+  }
+}
+
+  /**
+   * Phase 11：回复体力的中央入口——按体力上限封顶，实际回复量 > 0 时发 `heal`
+   * 触发点（`actor` 为回复来源，`target` 为被回复者，`amount` 为实际回复量，
+   * `reason` 如"桃"/"桃园结义"/"青囊"/"濒死救援"），返回实际回复量（已满则为 0，不发触发点）。
+   * 桃/桃园结义/青囊/结姻/仁德/濒死桃救/白银狮子一律走这里；先辅（戏志才）
+   * 与伤逝（张春华）的"回复体力后"时机靠它触发。调用方负责日志（本方法不写日志）。
+   */
+export async function healPlayer(
+  ctx: CardZonesContext,
+  target: Player,
+  amount: number,
+  source: Player | null,
+  reason: string,
+  logs: string[],
+): Promise<number> {
+  const actual = Math.min(target.maxHp, target.hp + amount) - target.hp;
+  if (actual <= 0) {
+    return 0;
+  }
+  target.hp += actual;
+  await ctx.emitSkillTrigger("heal", { actor: source ?? target, target, amount: actual, reason }, logs);
+  return actual;
+}
+
+  /**
+   * Phase 11：失去体力的中央入口——直接扣体力并发出 `hp_lost` 触发点
+   * （`actor` 为失去者，`amount` 为失去量，`reason` 如"苦肉"/"绝情"）。
+   * 与"受到伤害"不同：不经过 `before_damage`/`after_damage`，不触发奸雄/反馈等
+   * 伤害响应技能。调用方负责随后结算死亡/胜负（与 `applyDamage` 同契约）。
+   */
+export async function loseHp(
+  ctx: CardZonesContext,
+  player: Player,
+  amount: number,
+  reason: string,
+  logs: string[],
+): Promise<void> {
+  player.hp -= amount;
+  await ctx.emitSkillTrigger("hp_lost", { actor: player, amount, reason }, logs);
 }
 
 export function placeCardsOnTop(ctx: CardZonesContext, cards: Card[]): void {

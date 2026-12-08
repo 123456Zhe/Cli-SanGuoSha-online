@@ -116,18 +116,28 @@ export type DamageKind = "fire" | "thunder";
 /** 响应时机：闪 / 杀 / 无懈可击 / 桃。 */
 export type ResponseKind = "dodge" | "slash" | "negate" | "peach";
 
-/** 可选牌来源的区域。 */
-export type CardOrigin = "hand" | "treasure" | "equip";
+/** 可选牌来源的区域。Phase 11 增加 `"deck"`（牌堆顶，如傲才用牌堆顶基本牌响应；须带 `viaSkill`）。 */
+export type CardOrigin = "hand" | "treasure" | "equip" | "deck";
 
 /**
- * 触发点与拦截点（共 16 个）。**单一真相**是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`，
+ * 触发点与拦截点（共 25 个）。**单一真相**是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`，
  * loader 只接受这里的字符串，写错会被静默丢弃（`npm run generals:check` 会报出来）。
  *
  * - 事件类：`prepare_phase_start` / `turn_start` / `before_draw` / `before_damage` / `after_damage` /
  *   `dying`（进入濒死状态时，桃救援之前；钩子可直接回血救人）/
- *   `card_discarded`（牌因弃置/判定进入弃牌堆时，逐张发出；钩子可把牌从弃牌堆取走）
+ *   `card_discarded`（牌因弃置/判定进入弃牌堆时，逐张发出；钩子可把牌从弃牌堆取走）/
+ *   `play_phase_end`（出牌阶段结束时；出牌阶段被跳过时不发）/
+ *   `discard_phase_end`（弃牌阶段结束时；跳过弃牌阶段时也发）/
+ *   `heal`（回复体力时，实际回复量 > 0 才发）/
+ *   `judgment_resolved`（判定牌生效后，改判/鬼才之后、内置天妒之前）/
+ *   `slash_dodged`（【杀】被【闪】抵消后）/
+ *   `card_given`（把牌交给其他角色时）/
+ *   `game_start`（对局开始时，每名玩家各发一次）/
+ *   `hp_lost`（失去体力时，与"受到伤害"不同）/
+ *   `pindian_resolved`（拼点结算后，拼点牌已交给赢家）
  * - 拦截类：`judgment` / `slash_targeted` / `hand_card_lost` / `equip_lost` /
- *   `card_used` / `peach_save` / `discard_phase_start` / `end_phase_start` / `provide_response`
+ *   `card_used` / `peach_save` / `discard_phase_start` / `end_phase_start` / `provide_response` /
+ *   `slash_additional_targets`（【杀】目标已定、结算之前；钩子可往 `targets` 里追加目标）
  */
 export type SkillTrigger =
   | "prepare_phase_start"
@@ -145,7 +155,17 @@ export type SkillTrigger =
   | "card_discarded"
   | "discard_phase_start"
   | "end_phase_start"
-  | "provide_response";
+  | "provide_response"
+  | "play_phase_end"
+  | "discard_phase_end"
+  | "heal"
+  | "judgment_resolved"
+  | "slash_dodged"
+  | "slash_additional_targets"
+  | "card_given"
+  | "game_start"
+  | "hp_lost"
+  | "pindian_resolved";
 
 export type SkillKind = "active" | "triggered" | "conversion" | "passive" | "lord";
 
@@ -183,6 +203,10 @@ export type Player = {
   role: PlayerRole;
   gender: "男" | "女";
   general: string;
+  /** Phase 11：武将势力（建局时从武将定义填入；`getKingdom(player)` 缺省时反查武将名）。 */
+  kingdom?: string;
+  /** Phase 11：额外手牌上限修正（求和；默认 0），由 `ctx.addHandLimitDelta` 设置。 */
+  handLimitDeltaExtra?: number;
   /** 技能 id 列表：内置技能就是中文技能名，外部技能是 `<文件夹名>/<技能名>`。 */
   skills: string[];
   isAI: boolean;
@@ -284,6 +308,13 @@ export type SkillEventPayload = {
   equip?: CardType;
   /** `slash_targeted`：置 `true` 取消本次杀。 */
   canceled?: boolean;
+  /**
+   * `slash_targeted`：钩子可改写本次杀需要的闪张数（如短兵令距离为 1 的目标
+   * 需 2 张闪抵消；不填时取攻击方 `rules.responseMultiplier`，默认 1）。
+   */
+  requireDodgeCount?: number;
+  /** 与 `requireDodgeCount` 配对：日志里说明"需 N 张闪"的原因（如"短兵"）。 */
+  requireDodgeCountLabel?: string;
   /** `discard_phase_start`：置 `true` 跳过整个弃牌阶段。 */
   skipDiscardPhase?: boolean;
   /** `peach_save`：累加"每张桃额外回复"的点数。 */
@@ -292,9 +323,20 @@ export type SkillEventPayload = {
   need?: ResponseKind;
   /** `provide_response`：可选来源；钩子可就地 push（来源必须带 `viaSkill`）。 */
   responseSources?: CardSource[];
+  /** Phase 11：`heal` / `hp_lost` 的实际回复/失去量（已按体力上限封顶后的实数）。 */
+  amount?: number;
+  /** Phase 11：`card_given` 给出的牌（一次给牌动作里的全部牌）。 */
+  cards?: Card[];
+  /** Phase 11：`slash_dodged` 的抵消方式：`"dodge"`（打出闪）/ `"bagua"`（八卦阵判定为红视为闪）。 */
+  via?: string;
+  /** Phase 11：`pindian_resolved` 的赢家（拼点牌已交给赢家）。 */
+  winner?: Player;
+  /** Phase 11：`pindian_resolved` 双方亮出的拼点牌（`initiatorCard` 为发起者的牌，`targetCard` 为另一方的牌；此时两张牌都在赢家手牌里）。 */
+  initiatorCard?: Card;
+  targetCard?: Card;
 };
 
-/** 一个可选牌来源（手牌 / 木牛内牌 / 装备区）。 */
+/** 一个可选牌来源（手牌 / 木牛内牌 / 装备区 / 牌堆顶）。 */
 export type CardSource = {
   sourceId: string;
   origin: CardOrigin;
@@ -304,6 +346,27 @@ export type CardSource = {
   viaSkill?: string;
   /** 当牌转换成的牌类。 */
   asType?: CardType;
+};
+
+/**
+ * Phase 11：本回合内对某名玩家使用【杀】的动态加成（由技能在条件满足时经
+ * `ctx.addSlashBonus(player, bonus)` 登记，回合开始时清空；多个加成按"数值求和、
+ * 布尔 OR、谓词 OR"合并）。静态的"杀无次数限制"仍走 `rules.slashLimitExempt`，
+ * 这里只表达"发动后才生效"的条件型加成（天义获胜 / 枪舞判定 / 诈降等）。
+ * 谓词收到本次使用的杀牌（`undefined` = 无实体牌的杀，如丈八蛇矛转化）。
+ */
+export type SlashBonus = {
+  /** 本回合可多使用【杀】的次数（求和）。 */
+  extraUses?: number;
+  /** 本回合使用的【杀】无距离限制（OR）。 */
+  ignoreDistance?: boolean;
+  ignoreDistanceIf?: (card: Card | undefined) => boolean;
+  /** 本回合【杀】可额外指定的目标数（求和；自动挑选）。 */
+  extraTargets?: number;
+  /** 本回合使用的【杀】不可被响应（OR）。 */
+  unrespondable?: boolean;
+  unrespondableIf?: (card: Card | undefined) => boolean;
+  uncountedIf?: (card: Card | undefined) => boolean;
 };
 
 export type InteractionTrigger = { cardName: string; actorId: string };
@@ -382,6 +445,16 @@ export type SkillModuleCtx = {
   currentPlayer: Player;
   phase: TurnPhase;
   slashUsedThisTurn: boolean;
+  /** Phase 11：本回合内各玩家已使用的【杀】次数（按玩家计）。 */
+  slashUsedCountThisTurn: Map<string, number>;
+  /** Phase 11：本回合内各玩家登记的【杀】动态加成（回合开始时清空）。 */
+  slashBonusThisTurn: Map<string, SlashBonus[]>;
+  /** Phase 11：本回合内"距离视为指定值"的改写（attackerId → targetId → 距离，双向存储）。 */
+  distanceOverrideThisTurn: Map<string, Map<string, number>>;
+  /** Phase 11：本回合内被禁"对其他角色使用牌"的玩家。 */
+  cannotTargetOthersThisTurn: Set<string>;
+  /** Phase 11：本回合内被禁使用【杀】的玩家（天义拼点落败）。 */
+  slashBannedThisTurn: Set<string>;
   rng: () => number;
   skillUsedThisTurn: Map<string, Set<string>>;
   /** Phase 9：本轮已用过的技能（轮次回到起始座位时引擎自动清空）。 */
@@ -404,6 +477,8 @@ export type SkillModuleCtx = {
   shouldActivateOptionalEffect(player: Player, effect: string): Promise<boolean>;
   /** 玩家可用的全部来源（手牌 + 木牛内牌），统一编号。 */
   buildUsableSources(player: Player): CardSource[];
+  /** 按来源 id 看一张可用牌（不取走；供"先看牌再给牌"用）。 */
+  peekUsableCard(player: Player, sourceId: string): (CardSource & { card: Card }) | undefined;
   /** 是否为装备牌（引擎的装备列表，新增装备自动跟进；包里不要硬编码装备名）。 */
   isEquipCard(cardType: CardType): boolean;
   requestDiscardSelection(player: Player, count: number, reason: string, providedSources?: CardSource[]): Promise<Card[]>;
@@ -415,8 +490,47 @@ export type SkillModuleCtx = {
   drawCard(): Card | null;
   drawCards(playerId: string, count: number): number;
   drawTopCards(count: number): Card[];
+  /** Phase 11：只看牌堆顶 N 张（不取走）。 */
+  peekTopCards(count: number): Card[];
+  /** Phase 11：只看牌堆底 N 张（不取走）。 */
+  peekBottomCards(count: number): Card[];
+  /** Phase 11：从牌堆底取 N 张。 */
+  drawBottomCards(count: number): Card[];
   placeCardsOnTop(cards: Card[]): void;
   placeCardsOnBottom(cards: Card[]): void;
+  /** Phase 11：按武将名取势力（内置与外部包通用）。 */
+  getKingdom(player: Player): string;
+  /** Phase 11：存活角色的势力数（自守的 X）。 */
+  countKingdoms(): number;
+  /** Phase 11：两名角色的距离（按座位环 + 马匹 + 静态修正 + 本回合距离改写）。 */
+  getDistance(attacker: Player, target: Player): number;
+  /** Phase 11：角色的攻击范围（武器决定）。 */
+  getAttackRange(player: Player): number;
+  /** Phase 11：能否在攻击范围内对目标使用【杀】（可带本次杀牌，供条件型加成判断）。 */
+  canReachForSlash(attacker: Player, target: Player, card?: Card): boolean;
+  /** Phase 11：把牌交给其他角色（发 `card_given`）。 */
+  giveCards(from: Player, to: Player, cards: Card[], reason: string, logs: string[]): Promise<void>;
+  /** Phase 11：回复体力（发 `heal`；返回实际回复量）。 */
+  healPlayer(target: Player, amount: number, source: Player | null, reason: string, logs: string[]): Promise<number>;
+  /** Phase 11：失去体力（发 `hp_lost`；调用方随后结算死亡/胜负）。 */
+  loseHp(player: Player, amount: number, reason: string, logs: string[]): Promise<void>;
+  /**
+   * Phase 11：拼点（双方各随机亮一张手牌比点数；赢家获得两张拼点牌；
+   * 任一方无手牌时返回 null；平局视为发起者没赢）。
+   */
+  pindian(initiator: Player, target: Player, logs: string[]): Promise<{ winner: Player; initiatorCard: Card; targetCard: Card } | null>;
+  /** Phase 11：登记本回合的【杀】动态加成（天义/枪舞/诈降等；回合开始时清空）。 */
+  addSlashBonus(player: Player, bonus: SlashBonus): void;
+  /** Phase 11：本回合内禁该角色使用【杀】（天义拼点落败；回合开始时清空）。 */
+  banSlashForTurn(player: Player): void;
+  /** Phase 11：本回合内把两名角色的距离视为指定值（奋迅；双向生效，回合开始时清空）。 */
+  setDistanceForTurn(attacker: Player, target: Player, distance: number): void;
+  /** Phase 11：本回合内该角色不能对其他角色使用牌（自守第 1 版/雉盗；回合开始时清空）。 */
+  setCannotTargetOthers(player: Player): void;
+  /** Phase 11：查本回合是否已被禁指定他人。 */
+  isTargetingOthersBlocked(player: Player): boolean;
+  /** Phase 11：给目标的手牌上限加修正（流矢 -1；存在玩家对象上，快照/UI 与引擎一致）。 */
+  addHandLimitDelta(target: Player, delta: number): void;
   discardFromPlayerHand(player: Player, count: number, logs: string[]): Promise<number>;
   discardSelfCards(player: Player, count: number): Promise<string[]>;
   /**

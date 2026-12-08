@@ -110,7 +110,8 @@ export async function startTurn(ctx: TurnFlowContext): Promise<string[]> {
   ctx.slashUsedThisTurn = false;
   ctx.slashPlayedThisTurn = false;
   if (ctx.skipPlayPhase === player.id) {
-    ctx.skipPlayPhase = null;
+    // Phase 11：出牌阶段被跳过——不清 `skipPlayPhase`，留给 `endPlayPhase` 判断
+    // （跳过的出牌阶段不发 `play_phase_end`）。
     logs.push(`${player.name} 跳过出牌阶段`);
     logs.push(...(await ctx.endPlayPhase(player.id)));
     return logs;
@@ -124,8 +125,16 @@ export async function endPlayPhase(ctx: TurnFlowContext, playerId: string): Prom
   if (!player.alive || player.id !== ctx.currentPlayer.id || ctx.phase !== TurnPhase.Play) {
     return [];
   }
+  // Phase 11：出牌阶段被跳过时不发 `play_phase_end`（`skipPlayPhase` 在此清空）。
+  const skippedPlayPhase = ctx.skipPlayPhase === player.id;
+  if (skippedPlayPhase) {
+    ctx.skipPlayPhase = null;
+  }
   ctx.phase = TurnPhase.Discard;
   const logs: string[] = [];
+  if (!skippedPlayPhase) {
+    await ctx.emitSkillTrigger("play_phase_end", { actor: player }, logs);
+  }
   logs.push(`进入${TurnPhase.Discard}`);
   if (!await ctx.shouldSkipDiscardPhase(player, logs)) {
     // 手牌上限 = 体力值 + rules.handLimitDelta（绝境这类技能会把它抬高），统一走 getHandLimit。
@@ -181,6 +190,8 @@ export async function finishTurn(ctx: TurnFlowContext, player: Player): Promise<
   const logs: string[] = [];
   ctx.phase = TurnPhase.End;
   logs.push(`进入${TurnPhase.End}`);
+  // Phase 11：弃牌阶段结束时（弃牌结算完成后、结束阶段之前；跳过弃牌阶段时也发）。
+  await ctx.emitSkillTrigger("discard_phase_end", { actor: player }, logs);
   // Phase 8：结束阶段触发点（弃牌阶段之后、回合结束之前；闭月/据守等内置结束阶段效果之前发出）。
   await ctx.emitSkillTrigger("end_phase_start", { actor: player }, logs);
   if (ctx.hasSkill(player, SkillName.BiYue) && await ctx.shouldActivateOptionalEffect(player, SkillName.BiYue)) {

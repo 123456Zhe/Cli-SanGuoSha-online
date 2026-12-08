@@ -36,6 +36,8 @@ export type CardSourcesContext = {
   buildSlashSources(player: Player): CardSource[];
   buildUsableSources(player: Player): Array<CardSource & { card: Card }>;
   readonly currentPlayer: Player;
+  /** Phase 11：牌堆（`deck:` 来源的牌从这里取走，如傲才用牌堆顶基本牌响应）。 */
+  deck: Card[];
   decide(request: InteractionRequest): Promise<InteractionDecision>;
   discardCards(cards: Card[], actor: Player, reason: "弃置" | "判定", logs: string[]): Promise<void>;
   discardPile: Card[];
@@ -177,7 +179,15 @@ export function peekUsableCard(ctx: CardSourcesContext, player: Player, sourceId
   }
   const origin = sourceId.slice(0, separator);
   const cardId = sourceId.slice(separator + 1);
-  const pool = origin === "treasure" ? player.treasureCards : origin === "hand" ? player.hand : null;
+  // Phase 11：`deck:` 来源（傲才类"观看牌堆顶并用其中牌响应"）从牌堆取牌。
+  const pool =
+    origin === "treasure"
+      ? player.treasureCards
+      : origin === "hand"
+        ? player.hand
+        : origin === "deck"
+          ? ctx.deck
+          : null;
   if (!pool) {
     return undefined;
   }
@@ -205,6 +215,13 @@ export async function removeUsableCardBySourceId(
       return undefined;
     }
     return player.treasureCards.splice(index, 1)[0];
+  }
+  if (origin === "deck") {
+    const index = ctx.deck.findIndex((item) => item.id === cardId);
+    if (index < 0) {
+      return undefined;
+    }
+    return ctx.deck.splice(index, 1)[0];
   }
   if (origin === "hand") {
     const index = player.hand.findIndex((item) => item.id === cardId);

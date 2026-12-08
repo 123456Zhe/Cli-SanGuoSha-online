@@ -17,6 +17,18 @@ export type Player = {
   role: PlayerRole;
   gender: "男" | "女";
   general: string;
+  /**
+   * Phase 11：武将势力（建局时由 `createPlayer` 从武将定义填入；快照直接携带，
+   * 供"全场势力数"（自守）等技能读取。缺省时用 `getKingdom(player)` 从武将名反查。
+   */
+  kingdom?: string;
+  /**
+   * Phase 11：额外手牌上限修正（求和；默认 0）。由 `ctx.addHandLimitDelta(target, delta)`
+   * 设置（如流矢令目标手牌上限 -1），`getHandLimit` 统一计入；过期由设置方在合适的
+   * 触发点清零（如目标回合结束时加回）。存在玩家对象上而非对局 map 里，
+   * 因此快照/UI 与引擎算出同一个上限。
+   */
+  handLimitDeltaExtra?: number;
   skills: SkillId[];
   isAI: boolean;
   hp: number;
@@ -179,8 +191,34 @@ export type GeneralDefinition = {
 };
 
 /**
+ * Phase 11：本回合内对某名玩家使用【杀】的动态加成（由技能在条件满足时经
+ * `ctx.addSlashBonus(player, bonus)` 登记，回合开始时清空；多个加成按"数值求和、
+ * 布尔 OR、谓词 OR"合并）。静态的"杀无次数限制"仍走 `rules.slashLimitExempt`，
+ * 这里只表达"发动后才生效"的条件型加成（天义获胜 / 枪舞判定 / 诈降等）。
+ * 谓词收到本次使用的杀牌（`undefined` = 无实体牌的杀，如丈八蛇矛转化）：
+ *  - `ignoreDistanceIf`：该杀无距离限制；
+ *  - `uncountedIf`：该杀不计入使用次数（也不消耗次数上限）；
+ *  - `unrespondableIf`：该杀不可被响应（不可被闪，八卦阵也不判定）。
+ */
+export type SlashBonus = {
+  /** 本回合可多使用【杀】的次数（求和）。 */
+  extraUses?: number;
+  /** 本回合使用的【杀】无距离限制（OR）。 */
+  ignoreDistance?: boolean;
+  ignoreDistanceIf?: (card: Card | undefined) => boolean;
+  /** 本回合【杀】可额外指定的目标数（求和；自动挑选，见 `expandSlashTargets`）。 */
+  extraTargets?: number;
+  /** 本回合使用的【杀】不可被响应（OR）。 */
+  unrespondable?: boolean;
+  unrespondableIf?: (card: Card | undefined) => boolean;
+  uncountedIf?: (card: Card | undefined) => boolean;
+};
+
+/**
  * 技能触发点 / 拦截点（Phase 0 的 4 个基础触发点 + Phase 6 的 7 个拦截点 + Phase 7 的 `provide_response`
- * + Phase 8 的准备/结束阶段触发点 + Phase 9 的 `dying` + Phase 10 的 `card_discarded`，共 16 个）。
+ * + Phase 8 的准备/结束阶段触发点 + Phase 9 的 `dying` + Phase 10 的 `card_discarded`
+ * + Phase 11 的 9 个（`play_phase_end` / `discard_phase_end` / `heal` / `judgment_resolved` /
+ * `slash_dodged` / `slash_additional_targets` / `card_given` / `game_start` / `hp_lost`），共 25 个）。
  *
  * 事件类触发点只通知（钩子可改写 payload 里的数值，如 `drawCount`）；
  * 拦截类触发点可改写/否决引擎即将执行的行为（`judgment` / `slash_targeted` / `peach_save` /
@@ -214,6 +252,27 @@ export const SKILL_TRIGGERS = [
   "discard_phase_start",
   "end_phase_start",
   "provide_response",
+  // Phase 11：出牌阶段结束时（出牌阶段真正跑完才发；出牌阶段被跳过时不发）。
+  "play_phase_end",
+  // Phase 11：弃牌阶段结束时（弃牌结算完成后、结束阶段之前；跳过弃牌阶段时也发）。
+  "discard_phase_end",
+  // Phase 11：回复体力时（实际回复量 > 0 才发；`actor` 为回复来源，`target` 为被回复者，`amount` 为实际回复量）。
+  "heal",
+  // Phase 11：判定牌生效后（改判/鬼才之后、内置天妒之前；钩子可从弃牌堆取走判定牌，如戏志才天妒）。
+  "judgment_resolved",
+  // Phase 11：【杀】被【闪】抵消后（闪避最终成立时；贯石斧强制命中、青龙偃月刀追加杀时不发）。
+  "slash_dodged",
+  // Phase 11：【杀】目标已定、结算之前；钩子可往 `targets` 里追加目标（如短兵/寄篱）。
+  "slash_additional_targets",
+  // Phase 11：把牌交给其他角色时（`actor` 为给牌者，`target` 为受牌者，`cards` 为给出的牌）。
+  "card_given",
+  // Phase 11：对局开始时（发完初始手牌、第一回合开始之前；每名玩家各发一次，`actor` 为该玩家）。
+  "game_start",
+  // Phase 11：失去体力时（`actor` 为失去者，`amount` 为失去量；与"受到伤害"不同，如苦肉/绝情）。
+  "hp_lost",
+  // Phase 11：拼点结算后（拼点牌已交给赢家；`actor` 为拼点发起者，`target` 为另一方，
+  // `winner` 为赢家，`initiatorCard`/`targetCard` 为双方亮出的拼点牌，如太史慈酣战）。
+  "pindian_resolved",
 ] as const;
 
 export type SkillTrigger = (typeof SKILL_TRIGGERS)[number];
@@ -227,6 +286,8 @@ export type SkillEventPayload = {
    * 全体锦囊按实际影响范围填入：南蛮入侵/万箭齐发 = 除使用者外的所有存活角色；
    * 五谷丰登/桃园结义 = 所有存活角色；闪电 = 使用者本人。
    * 打出响应牌（reason="打出"）时不填。
+   * Phase 11：`slash_additional_targets` 复用本字段作追加目标列表（钩子就地 push；
+   * 引擎只结算其中存活且非主目标的角色）。
    */
   targets?: Player[];
   drawCount?: number;
@@ -248,6 +309,13 @@ export type SkillEventPayload = {
    * 与"流离"这类改换目标不同，取消是直接终止结算。
    */
   canceled?: boolean;
+  /**
+   * `slash_targeted`：钩子可改写本次杀需要的闪张数（如短兵令距离为 1 的目标
+   * 需 2 张闪抵消；不填时取攻击方 `rules.responseMultiplier`，默认 1）。
+   */
+  requireDodgeCount?: number;
+  /** 与 `requireDodgeCount` 配对：日志里说明"需 N 张闪"的原因（如"短兵"）。 */
+  requireDodgeCountLabel?: string;
   /** `discard_phase_start`：钩子置 `true` 表示跳过本次弃牌阶段。 */
   skipDiscardPhase?: boolean;
   /** `peach_save`：钩子可累加"每张桃额外回复"的点数（求和）。 */
@@ -262,8 +330,32 @@ export type SkillEventPayload = {
    * 钩子可**就地 push** 额外来源（如代码技能把某种牌当闪）；
    * 这样"手上没有闪但技能能变出闪"的情况下也会询问玩家，而不是直接判定无法响应。
    * 钩子 push 的来源应带 `viaSkill`，否则 `consumeResponseCard` 不认（防伪造直接响应）。
+   * Phase 11：来源也可来自牌堆顶（`origin: "deck"`，如傲才观看牌堆顶两张并用其中基本牌响应）；
+   * 牌堆顶来源同样须带 `viaSkill`，引擎按 id 从牌堆取走该牌。
    */
   responseSources?: CardSource[];
+  /**
+   * Phase 11：`heal` / `hp_lost` 的实际回复/失去量（已按体力上限封顶后的实数）。
+   */
+  amount?: number;
+  /**
+   * Phase 11：`card_given` 给出的牌（一次给牌动作里的全部牌）。
+   */
+  cards?: Card[];
+  /**
+   * Phase 11：`slash_dodged` 的抵消方式：`"dodge"`（打出闪）/ `"bagua"`（八卦阵判定为红视为闪）。
+   */
+  via?: string;
+  /**
+   * Phase 11：`pindian_resolved` 的赢家（拼点牌已交给赢家）。
+   */
+  winner?: Player;
+  /**
+   * Phase 11：`pindian_resolved` 双方亮出的拼点牌（`initiatorCard` 为发起者的牌，
+   * `targetCard` 为另一方的牌；此时两张牌都在赢家手牌里）。
+   */
+  initiatorCard?: Card;
+  targetCard?: Card;
 };
 
 export type SkillHook = (payload: SkillEventPayload, logs: string[]) => void | Promise<void>;

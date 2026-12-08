@@ -23,7 +23,9 @@ import {
   Player,
   PlayerRole,
   ResponseKind,
+  SkillEventPayload,
   SkillName,
+  SkillTrigger,
   TurnPhase,
 } from "./types.js";
 
@@ -35,6 +37,8 @@ export type GameSetupContext = {
   deck: Card[];
   discardPile: Card[];
   drawCards(playerId: string, count: number): number;
+  /** Phase 11：分发技能触发点（建局后发 `game_start` 用）。 */
+  emitSkillTrigger(trigger: SkillTrigger, payload: SkillEventPayload, logs: string[]): Promise<void>;
   getAiName(index: number): string;
   getRoleDistribution(roles: PlayerRole[]): { rebel: number; loyalist: number; traitor: number };
   normalizeInitOptions(options: Partial<GameInitOptions>): GameInitOptions;
@@ -123,6 +127,10 @@ export async function initDefaultGame(
     const drawn = ctx.drawCards(player.id, initOptions.openingHandCount);
     logs.push(`${player.name}[${player.general}] 获得 ${drawn} 张手牌`);
   }
+  // Phase 11：对局开始（发完初始手牌、第一回合开始之前；每名玩家各发一次）。
+  for (const player of ctx.players) {
+    await ctx.emitSkillTrigger("game_start", { actor: player }, logs);
+  }
   logs.push(...(await ctx.startTurn()));
   return logs;
 }
@@ -191,6 +199,10 @@ export async function initNetworkGame(
     const drawn = ctx.drawCards(player.id, handCount);
     logs.push(`${player.name}[${player.general}] 获得 ${drawn} 张手牌`);
   }
+  // Phase 11：对局开始（发完初始手牌、第一回合开始之前；每名玩家各发一次）。
+  for (const player of ctx.players) {
+    await ctx.emitSkillTrigger("game_start", { actor: player }, logs);
+  }
   if (startImmediately) logs.push(...(await ctx.startTurn()));
   return logs;
 }
@@ -227,6 +239,9 @@ export function createPlayer(
     role,
     gender: general.gender,
     general: general.name,
+    // Phase 11：建局时即从武将定义填入势力（自守"全场势力数"用；快照直接携带）。
+    kingdom: general.kingdom,
+    handLimitDeltaExtra: 0,
     skills: [...general.skills],
     isAI,
     hp: general.maxHp,

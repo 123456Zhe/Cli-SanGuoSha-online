@@ -3,7 +3,7 @@ import { countRemovableSelfCards, DamageKind } from "./card-utils.js";
 import { getPackHooksFor } from "./skill-module.js";
 import type { SkillModuleCtx } from "./skill-module.js";
 import { resolveSkillDescriptor } from "./skill-registry.js";
-import { InteractionDecision, InteractionRequest, Player, SKILL_TRIGGERS, SkillHook, SkillName, SkillTrigger } from "./types.js";
+import { InteractionDecision, InteractionRequest, Player, SKILL_TRIGGERS, SkillHook, SkillName, SkillTrigger, SlashBonus } from "./types.js";
 
 export type SkillHooksContext = {
   players: Player[];
@@ -18,6 +18,45 @@ export type SkillHooksContext = {
   drawTopCards(count: number): Card[];
   placeCardsOnTop(cards: Card[]): void;
   placeCardsOnBottom(cards: Card[]): void;
+  /** Phase 11：只看牌堆顶 N 张（不取走）。 */
+  peekTopCards(count: number): Card[];
+  /** Phase 11：只看牌堆底 N 张（不取走）。 */
+  peekBottomCards(count: number): Card[];
+  /** Phase 11：从牌堆底取 N 张。 */
+  drawBottomCards(count: number): Card[];
+  /** Phase 11：按武将名取势力（内置与外部包通用）。 */
+  getKingdom(player: Player): string;
+  /** Phase 11：存活角色的势力数（自守的 X）。 */
+  countKingdoms(): number;
+  /** Phase 11：两名角色的距离（按座位环 + 马匹 + 静态修正 + 本回合距离改写）。 */
+  getDistance(attacker: Player, target: Player): number;
+  /** Phase 11：角色的攻击范围（武器决定）。 */
+  getAttackRange(player: Player): number;
+  /** Phase 11：能否在攻击范围内对目标使用【杀】（可带本次杀牌，供条件型加成判断）。 */
+  canReachForSlash(attacker: Player, target: Player, card?: Card): boolean;
+  /** Phase 11：把牌交给其他角色（发 `card_given`）。 */
+  giveCards(from: Player, to: Player, cards: Card[], reason: string, logs: string[]): Promise<void>;
+  /** Phase 11：回复体力（发 `heal`；返回实际回复量）。 */
+  healPlayer(target: Player, amount: number, source: Player | null, reason: string, logs: string[]): Promise<number>;
+  /** Phase 11：失去体力（发 `hp_lost`；调用方随后结算死亡/胜负）。 */
+  loseHp(player: Player, amount: number, reason: string, logs: string[]): Promise<void>;
+  /**
+   * Phase 11：拼点（双方各随机亮一张手牌比点数；赢家获得两张拼点牌；
+   * 任一方无手牌时返回 null。制霸不走这里——它的输赢结算不同）。
+   */
+  pindian(initiator: Player, target: Player, logs: string[]): Promise<{ winner: Player; initiatorCard: Card; targetCard: Card } | null>;
+  /** Phase 11：登记本回合的【杀】动态加成（天义/枪舞/诈降等；回合开始时清空）。 */
+  addSlashBonus(player: Player, bonus: SlashBonus): void;
+  /** Phase 11：本回合内禁该角色使用【杀】（天义拼点落败；回合开始时清空）。 */
+  banSlashForTurn(player: Player): void;
+  /** Phase 11：本回合内把两名角色的距离视为指定值（奋迅；双向生效，回合开始时清空）。 */
+  setDistanceForTurn(attacker: Player, target: Player, distance: number): void;
+  /** Phase 11：本回合内该角色不能对其他角色使用牌（自守第 1 版/雉盗；回合开始时清空）。 */
+  setCannotTargetOthers(player: Player): void;
+  /** Phase 11：查本回合是否已被禁指定他人。 */
+  isTargetingOthersBlocked(player: Player): boolean;
+  /** Phase 11：给目标的手牌上限加修正（流矢 -1；存在玩家对象上，快照/UI 与引擎一致）。 */
+  addHandLimitDelta(target: Player, delta: number): void;
   decide(request: InteractionRequest): Promise<InteractionDecision>;
   nextInteractionId(): number;
   markSkillUsed(playerId: string, skill: SkillName): void;
@@ -299,6 +338,21 @@ export function createSkillHooks(ctx: SkillHooksContext): Record<SkillTrigger, S
     end_phase_start: [],
     // Phase 7：响应前由引擎放好基础来源，钩子可就地 push 额外来源（`payload.responseSources`）。
     provide_response: [],
+    // Phase 11：出牌阶段结束 / 弃牌阶段结束（目前没有内置技能占用，全部留给外部武将包）。
+    play_phase_end: [],
+    discard_phase_end: [],
+    // Phase 11：回复体力 / 判定生效后 / 杀被闪抵消 / 给牌 / 对局开始 / 失去体力
+    // （目前没有内置技能占用，全部留给外部武将包）。
+    heal: [],
+    judgment_resolved: [],
+    slash_dodged: [],
+    card_given: [],
+    game_start: [],
+    hp_lost: [],
+    // Phase 11：拼点结算后（目前没有内置技能占用，全部留给外部武将包，如太史慈酣战）。
+    pindian_resolved: [],
+    // Phase 11：杀追加目标（拦截点；目前没有内置技能占用，全部留给外部武将包，如短兵/寄篱）。
+    slash_additional_targets: [],
   };
   // 外部武将包技能：每个触发点在内置钩子之后追加（仅指本钩子表内的内置钩子）。
   // 注意：Phase 6 拦截点里，`judgment`（drawJudgmentCard）与 `equip_lost`（onLoseEquip）

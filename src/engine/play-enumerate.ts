@@ -26,9 +26,9 @@ import { GameAction, Player, ResponseKind, SkillId, SkillName, TurnPhase } from 
 export type PlayEnumerateContext = {
   advanceIfCurrentPlayerDead(logs: string[]): Promise<void>;
   appendConversionActions(player: Player, actions: GameAction[], canPlaySlash: boolean): void;
-  canPlaySlashInTurn(player: Player): boolean;
+  canPlaySlashInTurn(player: Player, card?: Card): boolean;
   canReachForDistanceOneTrick(user: Player, target: Player): boolean;
-  canReachForSlash(attacker: Player, target: Player): boolean;
+  canReachForSlash(attacker: Player, target: Player, card?: Card): boolean;
   canTakeStoredCard(card: Card): boolean;
   canUseAssault(player: Player): boolean;
   canUseConversionNow(player: Player, skillId: SkillId, conversion: SkillConversion): boolean;
@@ -43,12 +43,18 @@ export type PlayEnumerateContext = {
   cardNeedsTarget(cardType: CardType): boolean;
   readonly currentPlayer: Player;
   discardPile: Card[];
-  findTargetsByCard(playerId: string, cardType: CardType): string[];
+  findTargetsByCard(playerId: string, cardType: CardType, card?: Card): string[];
   getLordWithZhiBa(): Player | null;
   hasSkill(player: Player, skill: SkillName): boolean;
+  /** Phase 11：回复体力（发 `heal`；返回实际回复量）。 */
+  healPlayer(target: Player, amount: number, source: Player | null, reason: string, logs: string[]): Promise<number>;
   isKongChengProtected(target: Player, cardType: CardType): boolean;
   isSlashCard(cardType: CardType): boolean;
+  /** Phase 11：查本回合是否已被禁指定他人（自守第 1 版/雉盗）。 */
+  isTargetingOthersBlocked(player: Player): boolean;
   mustGetPlayer(id: string): Player;
+  /** Phase 11：记一次"本回合使用过【杀】"（按玩家计数；不计入次数的杀不计）。 */
+  noteSlashUsed(player: Player, card?: Card): void;
   notifyConversionUsed(player: Player, skillId: SkillId, conversion: SkillConversion, logs: string[]): Promise<void>;
   phase: TurnPhase;
   playerConversions(player: Player): { skillId: SkillId; conversion: SkillConversion }[];
@@ -83,13 +89,12 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
     return [];
   }
   const actions: GameAction[] = [];
-  const canPlaySlash = ctx.canPlaySlashInTurn(player);
-
   player.hand.forEach((card, cardIndex) => {
     if (card.type === CardType.Dodge || card.type === CardType.Negate) {
       return;
     }
-    if (ctx.isSlashCard(card.type) && !canPlaySlash) {
+    // Phase 11：按实际牌实例判定（枪舞"点数大者不计次数"、诈降"红色杀"均按牌生效）。
+    if (ctx.isSlashCard(card.type) && !ctx.canPlaySlashInTurn(player, card)) {
       return;
     }
     if (card.type === CardType.Peach && player.hp >= player.maxHp) {
@@ -102,7 +107,7 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
     if (card.type === CardType.Wine && ctx.wineUsedPlayerIds.has(player.id)) {
       return;
     }
-    const targets = ctx.findTargetsByCard(player.id, card.type);
+    const targets = ctx.findTargetsByCard(player.id, card.type, card);
     if (ctx.cardNeedsTarget(card.type) && targets.length === 0) {
       return;
     }
@@ -127,12 +132,16 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
       });
     }
   });
-  if (canPlaySlash && ctx.hasSkill(player, SkillName.LongDan)) {
+  if (ctx.hasSkill(player, SkillName.LongDan)) {
     player.hand.forEach((card, cardIndex) => {
       if (card.type !== CardType.Dodge) {
         return;
       }
-      const targets = ctx.findTargetsByCard(player.id, CardType.Slash);
+      // Phase 11：按实际牌实例判定（枪舞"点数大者不计次数"按此牌生效）。
+      if (!ctx.canPlaySlashInTurn(player, card)) {
+        return;
+      }
+      const targets = ctx.findTargetsByCard(player.id, CardType.Slash, card);
       if (targets.length === 0) {
         return;
       }
@@ -145,12 +154,16 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
       });
     });
   }
-  if (canPlaySlash && ctx.hasSkill(player, SkillName.WuSheng)) {
+  if (ctx.hasSkill(player, SkillName.WuSheng)) {
     player.hand.forEach((card, cardIndex) => {
       if (ctx.isSlashCard(card.type) || card.color !== "red") {
         return;
       }
-      const targets = ctx.findTargetsByCard(player.id, CardType.Slash);
+      // Phase 11：按实际牌实例判定（诈降"红色杀"按此牌生效）。
+      if (!ctx.canPlaySlashInTurn(player, card)) {
+        return;
+      }
+      const targets = ctx.findTargetsByCard(player.id, CardType.Slash, card);
       if (targets.length === 0) {
         return;
       }
@@ -184,7 +197,7 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
   if (
     player.weapon === CardType.SerpentSpear &&
     player.hand.length >= 2 &&
-    (!ctx.slashUsedThisTurn || getSkillRules(player).slashLimitExempt)
+    ctx.canPlaySlashInTurn(player)
   ) {
     const targets = ctx.findTargetsByCard(player.id, CardType.Slash);
     if (targets.length > 0) {
@@ -221,10 +234,10 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
     }
     player.treasureCards.forEach((card, index) => {
       // 木牛流马下的杀同样受每回合出杀次数限制
-      if (ctx.isSlashCard(card.type) && !ctx.canPlaySlashInTurn(player)) {
+      if (ctx.isSlashCard(card.type) && !ctx.canPlaySlashInTurn(player, card)) {
         return;
       }
-      const targets = ctx.findTargetsByCard(player.id, card.type);
+      const targets = ctx.findTargetsByCard(player.id, card.type, card);
       if (ctx.cardNeedsTarget(card.type) && targets.length === 0) {
         return;
       }
@@ -380,7 +393,7 @@ export function getPlayableActions(ctx: PlayEnumerateContext, playerId: string):
       targets,
     });
   }
-  ctx.appendConversionActions(player, actions, canPlaySlash);
+  ctx.appendConversionActions(player, actions, ctx.canPlaySlashInTurn(player));
   actions.push({ type: "end", label: "结束出牌阶段" });
   return actions;
 }
@@ -610,7 +623,10 @@ export async function resolveConversionUse(
   }
   let target: Player | null = null;
   if (isSlashLike) {
-    if (ctx.slashUsedThisTurn && !getSkillRules(player).slashLimitExempt && player.weapon !== CardType.Crossbow) {
+    // Phase 11：按合成杀牌实例判定（枪舞点数/诈降红色均按此牌生效；源牌尚未取走，
+    // 合成牌沿用源牌花色/点数，与非杀分支同口径）。
+    const synthetic: Card = { id: card.id, type: conversion.to, color: card.color, suit: card.suit, rank: card.rank };
+    if (!ctx.canPlaySlashInTurn(player, synthetic)) {
       return [`${player.name} 本回合已使用过杀`];
     }
     if (!targetId) {
@@ -620,7 +636,7 @@ export async function resolveConversionUse(
     if (
       !candidate.alive ||
       candidate.id === player.id ||
-      !ctx.canReachForSlash(player, candidate) ||
+      !ctx.canReachForSlash(player, candidate, synthetic) ||
       ctx.isKongChengProtected(candidate, conversion.to)
     ) {
       return ["目标无效"];
@@ -634,14 +650,12 @@ export async function resolveConversionUse(
   ctx.discardPile.push(used);
   const logs = [`${player.name} 发动${displayName}，将${describeCard(used)}当${conversion.to}使用`];
   if (isSlashLike && target) {
-    if (!getSkillRules(player).slashLimitExempt) {
-      ctx.slashUsedThisTurn = true;
-    }
+    // Phase 11：杀次数由 `useSlash` 统一记（按玩家计），此处不再另行记数。
     logs.push(...(await ctx.useSlash(player, target, { kind: slashKindOf(player, conversion.to), card: used })));
     await ctx.notifyConversionUsed(player, viaSkillId, conversion, logs);
     return logs;
   }
-  player.hp = Math.min(player.maxHp, player.hp + 1);
+  await ctx.healPlayer(player, 1, player, conversion.to, logs);
   logs.push(`${player.name} 回复 1 点体力`);
   logs.push(...(await ctx.resolveDeaths()));
   logs.push(...ctx.resolveWinner());
@@ -650,9 +664,15 @@ export async function resolveConversionUse(
   return logs;
 }
 
-export function findTargetsByCard(ctx: PlayEnumerateContext, playerId: string, cardType: CardType): string[] {
+export function findTargetsByCard(ctx: PlayEnumerateContext, playerId: string, cardType: CardType, card?: Card): string[] {
   if (!ctx.cardNeedsTarget(cardType)) {
     return [];
+  }
+  const user = ctx.mustGetPlayer(playerId);
+  // Phase 11：禁指定他人（自守第 1 版/雉盗）时，只能对自己使用牌；
+  // 唯一可指定自己的有目标牌是铁索连环，其余一律无合法目标。
+  if (ctx.isTargetingOthersBlocked(user)) {
+    return cardType === CardType.IronChain ? [playerId] : [];
   }
   const targets = ctx.players
     .filter((player) => player.id !== playerId && player.alive)
@@ -661,7 +681,7 @@ export function findTargetsByCard(ctx: PlayEnumerateContext, playerId: string, c
     const attacker = ctx.mustGetPlayer(playerId);
     return targets.filter((id) => {
       const target = ctx.mustGetPlayer(id);
-      return ctx.canReachForSlash(attacker, target) && !ctx.isKongChengProtected(target, cardType);
+      return ctx.canReachForSlash(attacker, target, card) && !ctx.isKongChengProtected(target, cardType);
     });
   }
   if (cardType === CardType.Duel) {

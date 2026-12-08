@@ -1,5 +1,6 @@
 import { resolveSkillDescriptor, TargetImmunityCard } from "./skill-registry.js";
-import type { Player, SkillId } from "./types.js";
+import type { Card } from "./cards.js";
+import type { Player, SkillId, SlashBonus } from "./types.js";
 
 /**
  * 声明式技能规则的谓词查询层（Phase 3）。
@@ -105,9 +106,66 @@ export function sumActivatedRules(
 }
 
 /**
+ * Phase 11：合并一名玩家本回合内登记的全部 `SlashBonus`（数值求和、布尔 OR、谓词 OR）。
+ * 无加成时返回空对象（各字段缺省即"无效果"，调用方按 `??` 取默认值）。
+ */
+export function mergeSlashBonus(bonuses: SlashBonus[]): SlashBonus {
+  const merged: SlashBonus = {};
+  const predicates: { key: "ignoreDistanceIf" | "uncountedIf" | "unrespondableIf"; fns: ((card: Card | undefined) => boolean)[] }[] = [
+    { key: "ignoreDistanceIf", fns: [] },
+    { key: "uncountedIf", fns: [] },
+    { key: "unrespondableIf", fns: [] },
+  ];
+  for (const bonus of bonuses) {
+    if (typeof bonus.extraUses === "number") {
+      merged.extraUses = (merged.extraUses ?? 0) + bonus.extraUses;
+    }
+    if (typeof bonus.extraTargets === "number") {
+      merged.extraTargets = (merged.extraTargets ?? 0) + bonus.extraTargets;
+    }
+    if (bonus.ignoreDistance) {
+      merged.ignoreDistance = true;
+    }
+    if (bonus.unrespondable) {
+      merged.unrespondable = true;
+    }
+    for (const entry of predicates) {
+      const fn = bonus[entry.key];
+      if (typeof fn === "function") {
+        entry.fns.push(fn);
+      }
+    }
+  }
+  for (const entry of predicates) {
+    if (entry.fns.length > 0) {
+      const fns = entry.fns;
+      merged[entry.key] = (card: Card | undefined): boolean => fns.some((fn) => fn(card));
+    }
+  }
+  return merged;
+}
+
+/** Phase 11：某张杀是否享受"无距离限制"（静态 OR + 谓词 OR；无实体牌的杀只看静态项）。 */
+export function slashIgnoresDistance(bonus: SlashBonus, card: Card | undefined): boolean {
+  return bonus.ignoreDistance === true || bonus.ignoreDistanceIf?.(card) === true;
+}
+
+/** Phase 11：某张杀是否"不计入使用次数"。 */
+export function slashIsUncounted(bonus: SlashBonus, card: Card | undefined): boolean {
+  return bonus.uncountedIf?.(card) === true;
+}
+
+/** Phase 11：某张杀是否"不可被响应"。 */
+export function slashIsUnrespondable(bonus: SlashBonus, card: Card | undefined): boolean {
+  return bonus.unrespondable === true || bonus.unrespondableIf?.(card) === true;
+}
+
+/**
  * 手牌上限（默认 = 当前体力值 + `rules.handLimitDelta` 之和 + 代码技能的 `handLimit(player)`，下限 0）。
  * 纯函数：只读 `player.hp` 与 `player.skills`，因此引擎与 UI（`render-lines.ts`）能对同一份快照算出同一个数。
  * 弃牌阶段的"该弃几张"必须统一走它，别再写 `player.hand.length - player.hp`。
+ * Phase 11：再加 `player.handLimitDeltaExtra`（流矢等"令目标手牌上限 -1"的按目标修正，
+ * 存在玩家对象上，快照直接携带，因此 UI 与引擎一致）。
  */
 export function getHandLimit(player: Player): number {
   let delta = getSkillRules(player).handLimitDelta;
@@ -118,6 +176,7 @@ export function getHandLimit(player: Player): number {
       delta += computed;
     }
   }
+  delta += player.handLimitDeltaExtra ?? 0;
   return Math.max(0, player.hp + delta);
 }
 

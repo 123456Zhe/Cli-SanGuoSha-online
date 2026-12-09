@@ -20,7 +20,7 @@ import type { SkillModuleCtx } from "./skill-module.js";
 import { resolveSkillDescriptor } from "./skill-registry.js";
 import type { SkillConversion } from "./skill-registry.js";
 import type { SlashKind } from "./card-utils.js";
-import { getSkillRules, isImmuneTo } from "./skill-rules.js";
+import { isImmuneTo } from "./skill-rules.js";
 import { GameAction, Player, ResponseKind, SkillId, SkillName, TurnPhase } from "./types.js";
 
 export type PlayEnumerateContext = {

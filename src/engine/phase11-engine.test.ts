@@ -94,7 +94,7 @@ const autoAnswer = (request: InteractionRequest): InteractionDecision => {
     return { choice: "effect", enabled: true };
   }
   if (request.kind === "choose-suit") {
-    return { choice: "suit", suit: request.suits[0] ?? "heart" } as InteractionDecision;
+    return { choice: "suit", suit: request.suits[0] ?? "heart" };
   }
   const source = request.sources[0];
   return source ? { choice: "card", sourceId: source.sourceId } : { choice: "pass" };
@@ -373,11 +373,11 @@ void test("Phase 11 judgment_resolved：八卦阵判定生效后发（改判/鬼
 
 void test("Phase 11 牌堆底：peek 不取牌，draw 取走牌堆底的牌", async () => {
   const observed: { peeked: string[]; drawn: string[] } = { peeked: [], drawn: [] };
-  const activeId = registerActiveSkill("看底牌", async (ctx) => {
+  const activeId = registerActiveSkill("看底牌", (ctx) => {
     const logs: string[] = [];
     observed.peeked = ctx.peekBottomCards(2).map((card) => card.id);
     observed.drawn = ctx.drawBottomCards(1).map((card) => card.id);
-    return logs;
+    return Promise.resolve(logs);
   });
   const { game, runtime, players } = await setup();
   const [me] = players as [Player, Player];
@@ -460,9 +460,9 @@ void test("Phase 11 pindian_resolved：拼点结算后发触发点（带赢家�
 });
 
 void test("Phase 11 addSlashBonus：天义式 extraUses 让本回合能出两张杀", async () => {
-  const activeId = registerActiveSkill("天义", async (ctx, player) => {
+  const activeId = registerActiveSkill("天义", (ctx, player) => {
     ctx.addSlashBonus(player, { extraUses: 1 });
-    return [`${player.name} 登记杀次数+1`];
+    return Promise.resolve([`${player.name} 登记杀次数+1`]);
   });
   const { game, players } = await setup();
   const [me, other] = players as [Player, Player];
@@ -507,13 +507,13 @@ void test("Phase 11 杀按玩家计数：他人回合内用杀不占用当前玩
 });
 
 void test("Phase 11 setDistanceForTurn：奋迅式距离改写后远目标可杀", async () => {
-  const activeId = registerActiveSkill("奋迅", async (ctx, player, targetId) => {
+  const activeId = registerActiveSkill("奋迅", (ctx, player, targetId) => {
     const target = targetId ? ctx.mustGetPlayer(targetId) : undefined;
     if (!target) {
-      return ["需要选择目标"];
+      return Promise.resolve(["需要选择目标"]);
     }
     ctx.setDistanceForTurn(player, target, 1);
-    return [`${player.name} 与 ${target.name} 的距离视为 1`];
+    return Promise.resolve([`${player.name} 与 ${target.name} 的距离视为 1`]);
   });
   const { game, players } = await setup(4);
   const [me, , far] = players as [Player, Player, Player, Player];
@@ -550,9 +550,9 @@ void test("Phase 11 addHandLimitDelta / getKingdom / countKingdoms：流矢式�
 });
 
 void test("Phase 11 setCannotTargetOthers：禁指定他人后对他人用牌被拒、对自己可用", async () => {
-  const activeId = registerActiveSkill("雉盗", async (ctx, player) => {
+  const activeId = registerActiveSkill("雉盗", (ctx, player) => {
     ctx.setCannotTargetOthers(player);
-    return [`${player.name} 本回合不能对其他角色使用牌`];
+    return Promise.resolve([`${player.name} 本回合不能对其他角色使用牌`]);
   });
   const { game, players } = await setup();
   const [me, other] = players as [Player, Player];
@@ -575,9 +575,9 @@ void test("Phase 11 setCannotTargetOthers：禁指定他人后对他人用牌被
 });
 
 void test("Phase 11 banSlashForTurn：天义落败禁杀后杀不可出，连弩也不绕过", async () => {
-  const activeId = registerActiveSkill("天义落败", async (ctx, player) => {
+  const activeId = registerActiveSkill("天义落败", (ctx, player) => {
     ctx.banSlashForTurn(player);
-    return [`${player.name} 本回合不能使用【杀】`];
+    return Promise.resolve([`${player.name} 本回合不能使用【杀】`]);
   });
   const { game, players } = await setup();
   const [me, other] = players as [Player, Player];

@@ -27,7 +27,7 @@
   "type": "module",
   "dependencies": {
     "@opentui/core": "^0.5.10",
-    "ws": "^8.21.3"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^25.5.0",

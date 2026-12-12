@@ -120,6 +120,10 @@ export function resetTurnSkillState(ctx: SkillUseContext, playerId: string): voi
   ctx.slashBonusThisTurn.delete(playerId);
   ctx.slashUsedCountThisTurn.delete(playerId);
   ctx.distanceOverrideThisTurn.delete(playerId);
+  // 距离改写双向存储：对方名下那份也要删，否则残留到对方下个回合（issue #17）。
+  for (const inner of ctx.distanceOverrideThisTurn.values()) {
+    inner.delete(playerId);
+  }
   ctx.cannotTargetOthersThisTurn.delete(playerId);
   ctx.slashBannedThisTurn.delete(playerId);
 }
@@ -252,6 +256,13 @@ export async function pindian(
   const initiatorCard = await ctx.removeHandCardAt(initiator, ctx.randomIndex(initiator.hand.length), logs);
   const targetCard = await ctx.removeHandCardAt(target, ctx.randomIndex(target.hand.length), logs);
   if (!initiatorCard || !targetCard) {
+    // 边缘：中间钩子清空了某方手牌导致取不到牌——已取出的牌放回原主手牌，不凭空消失（issue #17）。
+    if (initiatorCard) {
+      initiator.hand.push(initiatorCard);
+    }
+    if (targetCard) {
+      target.hand.push(targetCard);
+    }
     return null;
   }
   logs.push(

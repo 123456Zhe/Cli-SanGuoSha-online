@@ -33,7 +33,7 @@ npm run generals:check -- --dir=examples/generals --strict   # 写完自检
 | 卧龙诸葛亮 | 看破 | 声明式 `.skill.json` | 黑色手牌当【无懈可击】**打出**（`provide_response` 路径） | `conversions` + `asResponse: ["negate"]` |
 | 刘禅 | 享乐 | 代码 `triggered`（锁定技） | **`slash_targeted` 取消杀** + 交互式弃牌 | `payload.canceled`、`buildUsableSources`、`requestDiscardSelection`、`ctx.discardCards` |
 
-触发点/拦截点覆盖情况（共 16 个 = 11 事件 + 5 拦截；单一真相是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`）：
+触发点/拦截点覆盖情况（共 26 个 = 20 事件 + 6 拦截；单一真相是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`）：
 
 | 触发点 | 类别 | gallery 参考实现 | 其它 `generals/` 包里的例子 |
 |---|---|---|---|
@@ -53,6 +53,16 @@ npm run generals:check -- --dir=examples/generals --strict   # 写完自检
 | `discard_phase_start` | 拦截 | ✅（声明式） 吕蒙/克己 | （代码钩子版在 `generals/` 里也没有样例） |
 | `end_phase_start` | 事件 | ❌ 无样例 | 夏侯氏/樵拾、群杜预/三陈 |
 | `provide_response` | 拦截 | ✅（声明式） 卧龙诸葛亮/看破 | 界张嶷/矢志（代码钩子版） |
+| `play_phase_end` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例；郭淮/精策用 `discard_phase_start` 代理） |
+| `discard_phase_end` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `heal` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `judgment_resolved` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `slash_dodged` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `slash_additional_targets` | 拦截 | ❌ 无样例 | 界太史慈/天义 |
+| `card_given` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `game_start` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `hp_lost` | 事件 | ❌ 无样例 | （`generals/` 里暂无样例） |
+| `pindian_resolved` | 事件 | ❌ 无样例 | 界太史慈/酣战 |
 
 gallery 本身刻意只覆盖**入门机制**；想要更全的触发点样例，直接看 `generals/` 里的同名/其它包（`generals:check --dir=generals` 同样 0 错 0 警）。
 `hand_card_lost` / `peach_save` / `before_damage` 在 `generals/` 里也各有真实 skill，只是没搬进 gallery：

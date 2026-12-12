@@ -217,8 +217,9 @@ export type SlashBonus = {
 /**
  * 技能触发点 / 拦截点（Phase 0 的 4 个基础触发点 + Phase 6 的 7 个拦截点 + Phase 7 的 `provide_response`
  * + Phase 8 的准备/结束阶段触发点 + Phase 9 的 `dying` + Phase 10 的 `card_discarded`
- * + Phase 11 的 9 个（`play_phase_end` / `discard_phase_end` / `heal` / `judgment_resolved` /
- * `slash_dodged` / `slash_additional_targets` / `card_given` / `game_start` / `hp_lost`），共 25 个）。
+ * + Phase 11 的 10 个（`play_phase_end` / `discard_phase_end` / `heal` / `judgment_resolved` /
+ * `slash_dodged` / `slash_additional_targets` / `card_given` / `game_start` / `hp_lost` /
+ * `pindian_resolved`），共 26 个）。
  *
  * 事件类触发点只通知（钩子可改写 payload 里的数值，如 `drawCount`）；
  * 拦截类触发点可改写/否决引擎即将执行的行为（`judgment` / `slash_targeted` / `peach_save` /

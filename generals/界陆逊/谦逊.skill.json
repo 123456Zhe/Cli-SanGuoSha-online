@@ -1,1 +1,1 @@
-{"description":"锁定技，你不能成为和的目标。","displayName":"谦逊","id":"谦逊","kind":"passive","rules":{"targetImmunity":{"cards":["snatch","indulgence"]}}}
+{"description":"锁定技，你不能成为【顺手牵羊】和【乐不思蜀】的目标。","displayName":"谦逊","id":"谦逊","kind":"passive","rules":{"targetImmunity":{"cards":["snatch","indulgence"]}}}

@@ -51,7 +51,7 @@ import {
 import { createSkillHooks, SkillHooksContext } from "./skill-hooks.js";
 import type { SkillConversion } from "./skill-registry.js";
 import type { SlashKind } from "./card-utils.js";
-import { getHandLimit, getSkillRules } from "./skill-rules.js";
+import { getHandLimit } from "./skill-rules.js";
 import {
   canPlaySlashInTurn as canPlaySlashInTurnImpl,
   canUseAssault as canUseAssaultImpl,
@@ -1294,10 +1294,10 @@ export class SanGuoGame {
     options: { kind?: SlashKind; card?: Card; fromSerpent?: boolean } = {},
   ): Promise<string[]> {
     // Phase 11：经此入口的杀统一计入本回合使用次数（按玩家计；转换技不再另行记数，
-    // 避免 `resolveConversionUse` 与此处重复记两次）。
-    if (!getSkillRules(attacker).slashLimitExempt) {
-      this.noteSlashUsed(attacker, options.card);
-    }
+    // 避免 `resolveConversionUse` 与此处重复记两次）。slashLimitExempt（咆哮）也照常
+    // 记数：canPlaySlashInTurn 对豁免玩家提前返回 true 不受计数影响，而
+    // slashUsedThisTurn 布尔量是克己等判定的依据，跳过会误判（issue #17）。
+    this.noteSlashUsed(attacker, options.card);
     const logs = await this.resolveSlash(attacker, target, options.fromSerpent ?? false, options.kind ?? "normal", options.card);
     logs.push(...(await this.resolveDeaths()));
     logs.push(...this.resolveWinner());

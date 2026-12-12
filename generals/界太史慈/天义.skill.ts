@@ -20,8 +20,10 @@ import type {
 // - 多一个目标：slash_additional_targets 钩子在每次杀结算前询问（choose-discard，
 //   选项为除主目标外的存活角色名，无 card 的匿名来源，allowPass 可不追加；
 //   追加目标走引擎递归结算，跳过本触发点不重复追加）。
-// - 获胜标记用模块级 WeakSet（以对局内玩家对象为键），turn_start 钩子清理
-//   （与引擎回合开始清空杀加成同步）。
+// - 获胜标记用模块级 WeakSet（以对局内玩家对象为键）。turn_start 只删回合玩家
+//   自己的标记，太史慈的标记会残留到他下个回合开始才被删；故追加目标钩子
+//   额外校验 source 必须是当前回合玩家，确保加成只在自己回合内生效
+//   （他人回合被借刀出杀不追加目标，issue #22）。
 
 const SKILL_ID = "界太史慈/天义";
 
@@ -96,6 +98,8 @@ export default {
     slash_additional_targets: async (ctx: SkillModuleCtx, payload, logs: string[]) => {
       const source = payload.source;
       if (!source || !tianyiWon.has(source)) return;
+      // 天义加成只限自己回合：标记残留期间他人回合被迫出杀不追加目标。
+      if (source.id !== ctx.currentPlayer.id) return;
       if (!payload.targets) return;
       // 候选追加目标：除攻击者与主目标外的存活角色（天义获胜已有无距离限制，任意目标均可）。
       const candidates = ctx.players.filter(

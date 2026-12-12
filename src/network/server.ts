@@ -97,6 +97,8 @@ export class GameServer {
   /** 热重载后指向新版 SanGuoGame 构造器：后续新开对局也用新逻辑。 */
   private gameClass: typeof SanGuoGame = SanGuoGame;
   private readonly peers = new Map<Socket, Peer>();
+  /** 手动续局确认：autoRestartAfterGameOver=false 时记录已点「确认下一局」的真人 peer id，全员确认才开下一局。 */
+  private readonly confirmedNext = new Set<string>();
   private logs: string[] = [];
   private started = false;
   private nextPlayerNumber = 1;
@@ -398,6 +400,7 @@ export class GameServer {
   }
 
   private async restartGame(): Promise<void> {
+    this.confirmedNext.clear();
     this.gameGeneration += 1;
     this.game = new this.gameClass(secureRng);
     this.game.setDeferDyingResolution(true);
@@ -444,7 +447,8 @@ export class GameServer {
     this.broadcast({ type: "game_over", winner, message: msg });
     this.log(msg);
     if (!this.options.autoRestartAfterGameOver) {
-      // 嵌入宿主（如聊天插件）场景：只广播结束，不开下一局——由宿主在真人确认后调用 requestRestart()。
+      // 手动续局：只广播结束，不开下一局——等所有在线真人玩家都点「确认下一局」才重开。
+      this.confirmedNext.clear();
       this.restarting = false;
       return;
     }
@@ -567,7 +571,22 @@ export class GameServer {
     } else if (message.type === "advisor") {
       void this.handleAdvisor(peer, message.kind);
     } else if (message.type === "confirm_next") {
-      // 结算画面：真人玩家点「确认下一局」→ 手动重启（需对局已结束）
+      // 结算画面：autoRestartAfterGameOver=false 时，需所有在线真人玩家都点「确认下一局」才开下一局。
+      if (!this.options.autoRestartAfterGameOver) {
+        this.confirmedNext.add(peer.id);
+        const humans = Array.from(this.peers.values());
+        if (humans.length > 0 && humans.every((p) => this.confirmedNext.has(p.id))) {
+          void this.requestRestart().then((ok) => {
+            if (ok) {
+              this.log(`所有真人玩家已确认，开启下一局`);
+            }
+          });
+        } else {
+          this.log(`${peer.name} 确认下一局（${this.confirmedNext.size}/${humans.length} 人已确认）`);
+        }
+        return;
+      }
+      // 自动重开模式：保持原行为（首个确认即尝试重启）。
       void this.requestRestart().then((ok) => {
         if (ok) {
           this.log(`${peer.name} 确认下一局`);
@@ -777,6 +796,12 @@ export class GameServer {
     console.log(wasTakenOver ? `${playerName} 已重连，AI 控制权已交还` : `${playerName} 已重连`);
     this.sendStateToPeer(peer);
     this.broadcastState();
+    // 对局已结束时回来（结算那刻人不在房间）：客户端只靠 game_over 消息弹结算框，
+    // 光靠 state 里的 gameOver 弹不出来，玩家会卡在"无确认按钮"的死局——这里给重连者补发一次。
+    const endedResult = this.getGameResult();
+    if (endedResult) {
+      this.send(socket, { type: "game_over", winner: endedResult.winner, message: endedResult.message });
+    }
   }
 
   private startGame(): void {

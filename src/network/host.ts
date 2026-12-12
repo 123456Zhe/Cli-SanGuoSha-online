@@ -18,6 +18,7 @@ const hybridValue = valueOf("hybrid", process.env.SG_AI_HYBRID ?? "true");
 const allowMultiSource = valueOf("allow-multi-source", "false") === "true";
 // 调试能力开关：玩家的 --general=<武将名>（自选武将）只有房主显式开启后才可用，默认关闭。
 const allowGeneralPick = hasFlag("allow-general-pick");
+const autoRestartValue = valueOf("auto-restart", "true");
 const interactionTimeoutSeconds = Number.parseInt(valueOf("interaction-timeout", "120"), 10);
 const maxConnections = Number.parseInt(valueOf("max-connections", "32"), 10);
 // 武将包：host 默认只内置（外部包是任意代码执行，联机主机需显式 --generals-pool=all 才加载他人包）。
@@ -36,12 +37,13 @@ if (aiReasoningValue !== "auto" && aiReasoningValue !== "fast" && aiReasoningVal
 if (aiStrategyValue !== "own" && aiStrategyValue !== "always") throw new Error("--ai-strategy 必须为 own/always");
 if (logLevelValue !== "info" && logLevelValue !== "debug") throw new Error("--log-level 必须为 info/debug");
 if (generalsPool !== "all" && generalsPool !== "builtin") throw new Error("--generals-pool 必须为 all/builtin");
+if (autoRestartValue !== "true" && autoRestartValue !== "false") throw new Error("--auto-restart 必须为 true/false");
 const options: GameServerOptions = {
   host: valueOf("host", "0.0.0.0"),
   port,
   playerCount,
   openingHandCount,
-  autoRestartAfterGameOver: true,
+  autoRestartAfterGameOver: autoRestartValue === "true",
   allowMultiConnectionsPerSource: allowMultiSource,
   aiCount,
   aiDriver: aiDriverRaw === "hybrid" ? "qwen" : aiDriverRaw,

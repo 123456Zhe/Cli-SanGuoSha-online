@@ -269,3 +269,48 @@ void test("重开时人数不足留下空对局：旧的回合推进不得抛错
     console.log = originalConsoleLog;
   }
 });
+
+void test("结算时玩家不在房间：回来重连应补发 game_over（否则客户端弹不出结算框、房间卡死）", async () => {
+  console.log = () => {};
+  const { game } = await create2PlayerGame();
+  const server = new GameServer(
+    { host: "127.0.0.1", port: 0, playerCount: 2, openingHandCount: 1, reconnectTimeoutMs: 500, aiDriver: "simple" },
+    game,
+  );
+  const port = await server.listen();
+  const c1 = await TestClient.connect(port);
+  const c2 = await TestClient.connect(port);
+  try {
+    c1.send({ type: "join", name: "甲", version: 4 });
+    c2.send({ type: "join", name: "乙", version: 4 });
+    await wait(200);
+    const welcome = c1.messages.find((m) => m.type === "welcome");
+    assert.ok(welcome && welcome.type === "welcome", "c1 should be welcomed");
+    const pid = welcome.playerId;
+    const seatToken = (welcome as { seatToken?: string }).seatToken;
+    // 甲在结算前退出房间（断线，座位被 AI 托管）
+    c1.destroy();
+    await wait(300);
+    // 对局结束：此时房间里只有乙，甲收不到 game_over 广播
+    (game as unknown as { winner: string | null }).winner = "human";
+    await (server as unknown as { checkAndHandleGameOver(): Promise<void> }).checkAndHandleGameOver();
+    await wait(200);
+    assert.ok(c2.messages.some((m) => m.type === "game_over"), "在线玩家应收到 game_over");
+    // 甲回来重连：必须补发 game_over，否则客户端弹不出结算框、无确认按钮，房间卡死
+    const rc = await TestClient.connect(port);
+    try {
+      rc.send({ type: "reconnect", playerId: pid, version: 4, ...(seatToken ? { seatToken } : {}) });
+      await wait(300);
+      assert.ok(rc.messages.some((m) => m.type === "reconnect_ok"), "重连应成功");
+      const go = rc.messages.filter((m) => m.type === "game_over");
+      assert.ok(go.length > 0, "回来重连的玩家应收到补发的 game_over");
+    } finally {
+      rc.destroy();
+    }
+  } finally {
+    c1.destroy();
+    c2.destroy();
+    await server.close();
+    console.log = originalConsoleLog;
+  }
+});

@@ -27,9 +27,21 @@ const extraInfo = (p: PublicPlayer) => {
   const parts: string[] = [];
   if (p.faceDown) parts.push("翻面");
   if (p.chained) parts.push("连环");
-  if (p.id !== playerId.value) parts.push(`手牌 ${p.handCount} 张`);
+  const handCount = p.hand?.length ?? p.handCount;
+  parts.push(
+    p.handLimit !== undefined ? `手牌 ${handCount}/${p.handLimit}` : `手牌 ${handCount} 张`,
+  );
+  if (p.handLimitDeltaExtra) {
+    parts.push(`上限修正 ${p.handLimitDeltaExtra > 0 ? "+" : ""}${p.handLimitDeltaExtra}`);
+  }
   if (p.treasureCardCount > 0) parts.push(`宝物区 ${p.treasureCardCount} 张`);
   return parts;
+};
+
+/** 本回合/本轮已发动的技能（限一次类置灰）；服务端可能下发命名空间 id 或简称，两边都比。 */
+const isSkillUsed = (p: PublicPlayer, id: string) => {
+  const used = [...(p.usedSkillsThisTurn ?? []), ...(p.usedSkillsThisRound ?? [])];
+  return used.some((entry) => entry === id || shortSkillName(entry) === shortSkillName(id));
 };
 </script>
 
@@ -77,18 +89,38 @@ const extraInfo = (p: PublicPlayer) => {
         <span v-else class="muted">无装备</span>
       </div>
 
+      <!-- 判定区（延时锦囊：乐不思蜀/兵粮寸断/闪电） -->
+      <div v-if="p.delayedTricks.length > 0" class="pc-tricks">
+        <span class="pc-row-label">判定区</span>
+        <span v-for="(t, i) in p.delayedTricks" :key="i" class="trick-item">
+          {{ t.cardType }}
+        </span>
+      </div>
+
+      <!-- 公开状态/标记（武库、裸衣增伤、天义获胜等，服务端 statuses） -->
+      <div v-if="p.statuses && p.statuses.length > 0" class="pc-statuses">
+        <span v-for="s in p.statuses" :key="s.key" class="status-item">{{ s.label }}</span>
+      </div>
+
       <!-- 额外信息 -->
       <div v-if="extraInfo(p).length > 0" class="pc-extra">
         {{ extraInfo(p).join(" · ") }}
       </div>
 
-      <!-- 技能说明（自己的默认展开，别人的折叠，点击切换） -->
+      <!-- 技能说明（自己的默认展开，别人的折叠，点击切换；已发动过的置灰标“已用”） -->
       <details v-if="p.skills.length > 0" class="pc-skills" :open="p.id === playerId">
         <summary class="pc-skills-summary" :title="p.skills.map(skillTextOf).join('\n')">
-          {{ p.skills.map(shortSkillName).join(" · ") }}
+          <template v-for="(s, i) in p.skills" :key="s">
+            <span v-if="i > 0"> · </span>
+            <span :class="{ 'pc-skill-used': isSkillUsed(p, s) }">
+              {{ shortSkillName(s) }}{{ isSkillUsed(p, s) ? "（已用）" : "" }}
+            </span>
+          </template>
         </summary>
         <div v-for="s in p.skills" :key="s" class="pc-skill-desc">
-          <span class="pc-skill-name">{{ shortSkillName(s) }}</span>
+          <span class="pc-skill-name" :class="{ 'pc-skill-used': isSkillUsed(p, s) }">
+            {{ shortSkillName(s) }}{{ isSkillUsed(p, s) ? "（已用）" : "" }}
+          </span>
           <span>{{ skillTextOf(s) }}</span>
         </div>
       </details>

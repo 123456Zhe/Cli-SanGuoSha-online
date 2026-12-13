@@ -45,17 +45,31 @@ export interface PublicPlayer {
   alive: boolean;
   faceDown: boolean;
   chained: boolean;
+  /** 公开状态/标记（武库标记、裸衣增伤、天义获胜等）；老服务端不发时为 undefined。 */
+  statuses?: Array<{ key: string; label: string }>;
+  /** 计算后的手牌上限（已含技能与流矢等修正）；老服务端不发时为 undefined。 */
+  handLimit?: number;
+  /** 手牌上限的额外修正（如流矢 -1）；0 或老服务端不发时不展示。 */
+  handLimitDeltaExtra?: number;
+  /** 本回合已发动过的技能 id（限一次类置灰用）；老服务端不发时为 undefined。 */
+  usedSkillsThisTurn?: string[];
+  /** 本轮已发动过的技能 id（每轮限一次类置灰用）；老服务端不发时为 undefined。 */
+  usedSkillsThisRound?: string[];
 }
 
 // ─── 快照 ───────────────────────────────────────────
 
 export interface ClientSnapshot {
   turn: number;
+  /** 轮次（回到起始座位 +1）；老服务端不发时为 undefined。 */
+  round?: number;
   currentPlayerId: string;
   phase: string;
   players: PublicPlayer[];
   gameOver: boolean;
   winner: "human" | "ai" | "draw" | null;
+  /** 当前回合玩家本回合是否已使用过【杀】（服务端一直下发，此前客户端未声明）。 */
+  slashUsed?: boolean;
   deckCount: number;
   discardCount: number;
 }

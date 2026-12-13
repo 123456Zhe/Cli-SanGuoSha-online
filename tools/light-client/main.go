@@ -17,25 +17,41 @@ import (
 type card struct {
 	Type string `json:"type"`
 }
+type delayedTrick struct {
+	CardType       string `json:"cardType"`
+	SourcePlayerID string `json:"sourcePlayerId"`
+}
+type playerStatus struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
 type player struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	Role              string   `json:"role"`
-	General           string   `json:"general"`
-	HP                int      `json:"hp"`
-	MaxHP             int      `json:"maxHp"`
-	Hand              []card   `json:"hand"`
-	HandCount         int      `json:"handCount"`
-	Weapon            string   `json:"weapon"`
-	Armor             string   `json:"armor"`
-	AttackHorse       string   `json:"attackHorse"`
-	DefenseHorse      string   `json:"defenseHorse"`
-	Treasure          string   `json:"treasure"`
-	FaceDown          bool     `json:"faceDown"`
-	Alive             bool     `json:"alive"`
-	Skills            []string `json:"skills"`
-	TreasureCards     []card   `json:"treasureCards"`
-	TreasureCardCount int      `json:"treasureCardCount"`
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	Role              string         `json:"role"`
+	General           string         `json:"general"`
+	HP                int            `json:"hp"`
+	MaxHP             int            `json:"maxHp"`
+	Hand              []card         `json:"hand"`
+	HandCount         int            `json:"handCount"`
+	Weapon            string         `json:"weapon"`
+	Armor             string         `json:"armor"`
+	AttackHorse       string         `json:"attackHorse"`
+	DefenseHorse      string         `json:"defenseHorse"`
+	Treasure          string         `json:"treasure"`
+	FaceDown          bool           `json:"faceDown"`
+	Chained           bool           `json:"chained"`
+	Alive             bool           `json:"alive"`
+	Skills            []string       `json:"skills"`
+	TreasureCards     []card         `json:"treasureCards"`
+	TreasureCardCount int            `json:"treasureCardCount"`
+	DelayedTricks     []delayedTrick `json:"delayedTricks"`
+	// 以下为可选字段，老服务端不发时为零值/nil，渲染照常。
+	Statuses            []playerStatus `json:"statuses"`
+	HandLimit           *int           `json:"handLimit"`
+	HandLimitDeltaExtra int            `json:"handLimitDeltaExtra"`
+	UsedSkillsThisTurn  []string       `json:"usedSkillsThisTurn"`
+	UsedSkillsThisRound []string       `json:"usedSkillsThisRound"`
 }
 type action struct {
 	Type           string   `json:"type"`
@@ -67,9 +83,13 @@ type interactionRequest struct {
 type snapshot struct {
 	CurrentPlayerID string      `json:"currentPlayerId"`
 	Turn            int         `json:"turn"`
+	Round           int         `json:"round"`
 	Phase           string      `json:"phase"`
 	GameOver        bool        `json:"gameOver"`
 	Winner          interface{} `json:"winner"`
+	SlashUsed       bool        `json:"slashUsed"`
+	DeckCount       int         `json:"deckCount"`
+	DiscardCount    int         `json:"discardCount"`
 	Players         []player    `json:"players"`
 }
 type serverMessage struct {
@@ -87,6 +107,7 @@ type serverMessage struct {
 	RemovableCards      map[string][]removableCard `json:"removableCards"`
 	PendingDiscardCount int                        `json:"pendingDiscardCount"`
 	Logs                []string                   `json:"logs"`
+	SkillDescriptions   map[string]string          `json:"skillDescriptions"`
 	Reason              string                     `json:"reason"`
 	Effect              string                     `json:"effect"`
 	Request             *interactionRequest        `json:"request"`
@@ -195,6 +216,24 @@ func hasSkill(target player, skill string) bool {
 	return false
 }
 
+// shortSkillName：外部包技能 id 是「包名/技能名」命名空间形式，展示只取简称。
+func shortSkillName(id string) string {
+	if index := strings.LastIndex(id, "/"); index >= 0 {
+		return id[index+1:]
+	}
+	return id
+}
+
+// skillUsed：本回合/本轮已发动（限一次类）；服务端可能下发命名空间 id 或简称，两边都比。
+func skillUsed(target player, id string) bool {
+	for _, entry := range append(append([]string{}, target.UsedSkillsThisTurn...), target.UsedSkillsThisRound...) {
+		if entry == id || shortSkillName(entry) == shortSkillName(id) {
+			return true
+		}
+	}
+	return false
+}
+
 // --- Terminal notification ---
 
 // notify sends a cross-platform terminal notification.
@@ -265,7 +304,13 @@ func ringDistance(players []player, from, to player) int {
 
 func renderState(message serverMessage, writer *bufio.Writer) bool {
 	lastPlayers = message.Snapshot.Players
-	fmt.Printf("\n第 %d 回合 | %s\n", message.Snapshot.Turn, message.Snapshot.Phase)
+	if message.Snapshot.Round > 0 {
+		fmt.Printf("\n第 %d 轮 · 第 %d 回合 | %s | 牌堆:%d 弃牌堆:%d\n",
+			message.Snapshot.Round, message.Snapshot.Turn, message.Snapshot.Phase,
+			message.Snapshot.DeckCount, message.Snapshot.DiscardCount)
+	} else {
+		fmt.Printf("\n第 %d 回合 | %s\n", message.Snapshot.Turn, message.Snapshot.Phase)
+	}
 	for _, line := range message.Logs {
 		fmt.Printf("- %s\n", line)
 	}
@@ -282,7 +327,14 @@ func renderState(message serverMessage, writer *bufio.Writer) bool {
 		} else if item.Alive {
 			reachInfo = fmt.Sprintf(" 距离:%d", ringDistance(message.Snapshot.Players, me, item))
 		}
-		hand := fmt.Sprintf("%d 张", item.HandCount)
+		handLimitSuffix := ""
+		if item.HandLimit != nil {
+			handLimitSuffix = fmt.Sprintf("/%d", *item.HandLimit)
+		}
+		if item.HandLimitDeltaExtra != 0 {
+			handLimitSuffix += fmt.Sprintf("（上限修正 %+d）", item.HandLimitDeltaExtra)
+		}
+		hand := fmt.Sprintf("%d%s 张", item.HandCount, handLimitSuffix)
 		if item.Hand != nil {
 			names := make([]string, len(item.Hand))
 			for index, value := range item.Hand {
@@ -292,15 +344,54 @@ func renderState(message serverMessage, writer *bufio.Writer) bool {
 			if hand == "" {
 				hand = "无"
 			}
+			hand += fmt.Sprintf("（%d%s）", len(item.Hand), handLimitSuffix)
 		}
 		state := "正面"
 		if item.FaceDown {
 			state = "翻面"
 		}
+		if item.Chained {
+			state += "·连环"
+		}
+		if !item.Alive {
+			state = "阵亡"
+		}
 		fmt.Printf("%s %s [%s]  身份:%s  体力:%d/%d  手牌:%s  状态:%s%s\n", marker, item.Name, item.General, item.Role, item.HP, item.MaxHP, hand, state, reachInfo)
 		fmt.Printf("  装备 | 武器:%s | 防具:%s | 进攻马:%s | 防御马:%s | 宝物:%s\n",
 			equipmentName(item.Weapon), equipmentName(item.Armor), equipmentName(item.AttackHorse),
 			equipmentName(item.DefenseHorse), equipmentName(item.Treasure))
+		if len(item.DelayedTricks) > 0 {
+			names := make([]string, len(item.DelayedTricks))
+			for index, trick := range item.DelayedTricks {
+				names[index] = trick.CardType
+			}
+			fmt.Printf("  判定区:%s\n", strings.Join(names, "、"))
+		}
+		if len(item.Statuses) > 0 {
+			labels := make([]string, len(item.Statuses))
+			for index, status := range item.Statuses {
+				labels[index] = status.Label
+			}
+			fmt.Printf("  状态:%s\n", strings.Join(labels, "、"))
+		}
+		if len(item.Skills) > 0 {
+			names := make([]string, len(item.Skills))
+			for index, id := range item.Skills {
+				names[index] = shortSkillName(id)
+				if skillUsed(item, id) {
+					names[index] += "（已用）"
+				}
+			}
+			fmt.Printf("  技能:%s\n", strings.Join(names, "、"))
+			// 技能说明只展开自己的：每条 state 都重渲染，全员展开会刷屏。
+			if item.ID == myPlayerID {
+				for _, id := range item.Skills {
+					if description := message.SkillDescriptions[id]; description != "" {
+						fmt.Printf("    %s：%s\n", shortSkillName(id), description)
+					}
+				}
+			}
+		}
 		if item.TreasureCards != nil && len(item.TreasureCards) > 0 {
 			names := make([]string, len(item.TreasureCards))
 			for index, value := range item.TreasureCards {

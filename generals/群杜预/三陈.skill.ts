@@ -33,6 +33,7 @@ const awaken = (ctx: SkillModuleCtx, payload: SkillEventPayload, logs: string[])
   actor.hp = Math.min(actor.maxHp, actor.hp + 1);
   actor.skills.push("群杜预/灭吴");
   setAwakened(actor);
+  ctx.setPublicStatus(actor, "群杜预/三陈", "已觉醒·灭吴");
   logs.push(`${actor.name} 的三陈觉醒：体力上限 +1，回复 1 点体力，获得灭吴`);
 };
 

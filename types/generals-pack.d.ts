@@ -531,6 +531,15 @@ export type SkillModuleCtx = {
   isTargetingOthersBlocked(player: Player): boolean;
   /** Phase 11：给目标的手牌上限加修正（流矢 -1；存在玩家对象上，快照/UI 与引擎一致）。 */
   addHandLimitDelta(target: Player, delta: number): void;
+  /**
+   * 登记/更新/清除公开状态（标记数/计数进度/增伤等场上可见效果，进快照 `statuses`，
+   * 三端只渲染 label）。同 key 覆盖旧 label；label 传 null 清除。
+   * 状态变化处必须同步登记、失效（回合结束/标记耗尽等）时必须清除，否则界面显示过期状态。
+   * key 建议用技能命名空间 id（如 "群杜预/武库"）；与引擎派生 key 相同
+   * （如 "engine:hand-limit-delta"）时登记 label 覆盖派生 label。
+   * 只影响展示，不参与结算——结算真相仍在技能自己的状态里。
+   */
+  setPublicStatus(player: Player, key: string, label: string | null): void;
   discardFromPlayerHand(player: Player, count: number, logs: string[]): Promise<number>;
   discardSelfCards(player: Player, count: number): Promise<string[]>;
   /**
@@ -570,6 +579,9 @@ export type SkillModuleCtx = {
   resolveWinner(): string[];
   advanceIfCurrentPlayerDead(logs: string[]): Promise<void>;
 };
+
+/** 公开状态条目（快照 `players[].statuses` 的元素；key 稳定标识，label 给玩家看）。 */
+export type PublicStatus = { key: string; label: string };
 
 export type PackSkillHook = (ctx: SkillModuleCtx, payload: SkillEventPayload, logs: string[]) => void | Promise<void>;
 

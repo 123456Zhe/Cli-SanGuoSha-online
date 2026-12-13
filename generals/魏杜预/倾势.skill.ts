@@ -54,7 +54,7 @@ export default {
 id: "倾势",
 displayName: "倾势",
 kind: "triggered",
-triggers: ["turn_start", "card_used"],
+triggers: ["turn_start", "card_used", "end_phase_start"],
 optional: true,
 description:
 "当你于回合内使用【杀】或锦囊牌指定目标后，若此牌为你本回合使用的第X张牌（X为你的手牌数），你可以对一名其他目标角色造成1点伤害。",
@@ -63,6 +63,12 @@ turn_start: (ctx: SkillModuleCtx, payload: SkillEventPayload, _logs: string[]): 
 const actor = payload.actor;
 if (!actor ||!ctx.hasSkill(actor, SKILL_ID)) return;
 usedThisTurn.set(actor, 0);
+ctx.setPublicStatus(actor, SKILL_ID, null);
+},
+end_phase_start: (ctx: SkillModuleCtx, payload: SkillEventPayload, _logs: string[]): void => {
+const actor = payload.actor;
+if (!actor ||!ctx.hasSkill(actor, SKILL_ID)) return;
+ctx.setPublicStatus(actor, SKILL_ID, null);
 },
 card_used: async (
 ctx: SkillModuleCtx,
@@ -77,6 +83,7 @@ if (payload.reason!== "使用") return;
 if (ctx.currentPlayer.id!== actor.id) return;
 const count = (usedThisTurn.get(actor)?? 0) + 1;
 usedThisTurn.set(actor, count);
+ctx.setPublicStatus(actor, SKILL_ID, `倾势·本回合用牌${count}（手牌${actor.hand.length}）`);
 const card = payload.card;
 if (!card ||!QINGSHI_CARD_TYPES.has(card.type)) return;
 const targets = payload.targets?? [];

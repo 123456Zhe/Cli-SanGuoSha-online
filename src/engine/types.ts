@@ -141,11 +141,40 @@ export type GameAction =
       label: string;
     };
 
+/**
+ * 公开状态条目：一切"场上所有人都能看到"的持续效果（标记数、增伤、禁杀、计数进度…）
+ * 统一以 {key, label} 出现在快照里，三端只渲染 label，不必认识每个技能。
+ * key 是稳定标识（同 key 覆盖更新、label=null 清除），label 是给玩家看的文案。
+ */
+export type PublicStatus = {
+  key: string;
+  label: string;
+};
+
+/**
+ * 快照里的玩家：在引擎 `Player` 之上多出派生/登记的公开信息。
+ * 这些字段只存在于快照（`getSnapshot` 每次现算、恒有值），不回写引擎玩家对象。
+ * 类型上标可选：向后兼容（旧服务端/手写 mock 快照没有这些字段，客户端按缺省处理），
+ * 也避免把 `Player` 当快照玩家用的既有代码（AI 层类型谓词）被必填字段打爆。
+ */
+export type SnapshotPlayer = Player & {
+  /** 公开状态：包技能经 `ctx.setPublicStatus` 登记 + 引擎派生（酒/禁杀/杀加成/距离改写等）。 */
+  statuses?: PublicStatus[];
+  /** 计算后的手牌上限（`getHandLimit`：体力 + 技能修正 + 流矢等按目标修正）。 */
+  handLimit?: number;
+  /** 本回合已发动过的技能 id（限一次类技能的"已用"展示）。 */
+  usedSkillsThisTurn?: string[];
+  /** 本轮已发动过的技能 id（每轮限一次类）。 */
+  usedSkillsThisRound?: string[];
+};
+
 export type GameSnapshot = {
   turn: number;
+  /** 当前轮次（从 1 开始；回到起始座位时 +1）。 */
+  round: number;
   currentPlayerId: string;
   phase: TurnPhase;
-  players: Player[];
+  players: SnapshotPlayer[];
   winner: "human" | "ai" | "draw" | null;
   gameOver: boolean;
   slashUsed: boolean;

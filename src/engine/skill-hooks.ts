@@ -57,6 +57,12 @@ export type SkillHooksContext = {
   isTargetingOthersBlocked(player: Player): boolean;
   /** Phase 11：给目标的手牌上限加修正（流矢 -1；存在玩家对象上，快照/UI 与引擎一致）。 */
   addHandLimitDelta(target: Player, delta: number): void;
+  /**
+   * 登记/更新/清除公开状态（标记数/计数进度/增伤等场上可见效果，进快照 `statuses`）。
+   * 同 key 覆盖；label 传 null 清除。状态变化处同步登记、失效时必须清除，
+   * 否则三端界面会一直显示过期状态。key 建议用技能命名空间 id（如 "群杜预/武库"）。
+   */
+  setPublicStatus(player: Player, key: string, label: string | null): void;
   decide(request: InteractionRequest): Promise<InteractionDecision>;
   nextInteractionId(): number;
   markSkillUsed(playerId: string, skill: SkillName): void;

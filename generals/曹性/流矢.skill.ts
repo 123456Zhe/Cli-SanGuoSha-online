@@ -3,7 +3,7 @@ import type {
   SkillModule,
   SkillModuleCtx,
 } from "../../../types/generals-pack.js";
-import { markLiushiHit } from "./流矢-state.js";
+import { liushiAffected, markLiushiHit } from "./流矢-state.js";
 
 // 流矢（曹性）— 主动技，出牌阶段将一张红桃牌置于牌堆顶，视为使用一张不计次数、无距离限制的【杀】。
 //
@@ -88,6 +88,12 @@ export default {
     if (target.hp < hpBefore) {
       ctx.addHandLimitDelta(target, -1);
       markLiushiHit(player, target);
+      // 登记公开状态并覆盖引擎派生的通用"手牌上限-N"（同 key），避免重复显示。
+      ctx.setPublicStatus(
+        target,
+        "engine:hand-limit-delta",
+        `流矢·手牌上限-${liushiAffected.get(target)?.delta ?? 1}`,
+      );
       logs.push(`${player.name} 的【流矢】造成伤害，${target.name} 的手牌上限-1`);
     }
     return logs;

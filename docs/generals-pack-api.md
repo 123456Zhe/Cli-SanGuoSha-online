@@ -32,7 +32,7 @@ generals/                      # 项目根目录（在 src 之外，不进 typec
 - `apiVersion` 必须为 `1`；`name`/`kingdom`/`gender`（`男`/`女`）/`maxHp`（正整数）/`skills`（字符串数组）必填。
 - `description` 可选：一句话设定，会保留进已加载池（`getGeneralLibrary()`），供 UI/未来 AI 使用；引擎结算逻辑不读它。
 - `skills` 是**原始技能名**数组；对应文件名为 `<技能名>.skill.json|.ts|.mjs`（二选一，不要 JSON+代码成对出现，避免双源真相）。
-- `latentSkills` 可选（Phase 8）：**潜在技能**名数组——觉醒/获得类技能的"未解锁"形态。loader 会加载并注册它们，但**不开局持有**（`skills` 才是玩家开局的技能表）；需由其他技能在对局中把命名空间 id（如 `"群杜预/滅吳"`）push 进 `player.skills` 才能生效。与 `skills` 不得重叠。包内多个技能共享标记等跨回合状态时，用包内共享模块（如群杜预的 `wuku-state.ts`，loader 与校验器只认技能文件，共享模块不被当作技能加载）。
+- `latentSkills` 可选（Phase 8）：**潜在技能**名数组——觉醒/获得类技能的"未解锁"形态。loader 会加载并注册它们，但**不开局持有**（`skills` 才是玩家开局的技能表）；需由其他技能在对局中把命名空间 id（如 `"群杜预/滅吳"`）push 进 `player.skills` 才能生效。与 `skills` 不得重叠。包内多个技能共享标记等跨回合状态时，用包内共享模块（如群杜预的 `wuku-state.ts`，loader 与校验器只认技能文件，共享模块不被当作技能加载）；但凡是场上可见的状态（标记数/计数/增伤），必须再经 `ctx.setPublicStatus` 登记到快照（见下「公开状态」），只存包内状态三端看不见。
 - **未知字段会被 loader 静默忽略**——拼错字段名不会报错。跑 `npm run generals:check` 会让它变成一条警告。
 
 完整的可运行示例见 `examples/generals/`：
@@ -179,10 +179,41 @@ onTrigger: {
 - `onConversionUsed(ctx, player, conversion, logs)`——转换**成功**使用/打出后调用一次，用于扣费（移去标记、记一次"本回合已用过该牌名"）。
 
 限次计数用引擎的 `ctx.skillCountsThisTurn`（每回合自动清零，见强袭的复合键 `强袭:${targetId}` 前例；灭吴用 `滅吳:${conversion.to}`）。
-标记本身存在技能模块的 `WeakMap<Player, …>` 里（见界王平/兵略的前例），多技能共享同一份标记时用包内共享模块（如群杜预的 `wuku-state.ts`）。
+标记的结算真相可以存在技能模块的 `WeakMap<Player, …>` 里（多技能共享时用包内共享模块，如群杜预的 `wuku-state.ts`），
+但**必须同步登记公开状态**（见下节），否则标记数在三端界面上看不见——校验器对「用 WeakMap/WeakSet 却全包无 `setPublicStatus`」的包会警告。
 
 **内置转换技（武圣/龙胆/国色/倾国/急救）仍是各自硬编码的分支**，不要给它们再填 `conversions`（否则会重复枚举）。
 `to` 为延时锦囊/装备的转换（如国色的方块当乐不思蜀）暂不支持。
+
+## 公开状态（`setPublicStatus` / 快照 `statuses`）
+
+一切场上所有人都能看到的持续效果——标记数（武库×2）、置于武将牌上的牌（方×2：杀7、闪3）、
+增伤（裸衣·增伤）、判定颜色（双雄·红）、计数进度（勤政·已用/打出3/8、精策·用牌2）、
+已飞军目标、觉醒完成（已觉醒·灭吴）——都必须登记到公开状态通道，
+进快照 `players[].statuses: Array<{key, label}>`，三端（WebUI/线上站/手机 App）只渲染 `label`，
+不必认识每个技能。快照同时下发 `handLimit`（计算后手牌上限）、`usedSkillsThisTurn` /
+`usedSkillsThisRound`（限次已用展示）与 `round`（轮次）；酒增益、禁杀、禁指定他人、
+杀动态加成、距离改写、跳过摸牌/出牌、手牌上限修正由引擎自动派生，作者不用登记。
+
+```ts
+// 状态变化处同步登记（同 key 覆盖）；label 写给玩家看，带上进度/数量
+ctx.setPublicStatus(player, "群杜预/武库", `武库×${marks}`);
+// 状态失效时清除：标记耗尽、回合结束、效果被移除……
+ctx.setPublicStatus(player, "群杜预/武库", null);
+```
+
+约定：
+
+- `key` 用技能命名空间 id（多状态时加后缀区分）；与引擎派生 key 相同
+  （如 `"engine:hand-limit-delta"`）时登记 label 覆盖派生 label（流矢用它把
+  通用的「手牌上限-1」换成带来源的「流矢·手牌上限-1」，避免重复显示）。
+- **失效必须清除**：回合结束/标记耗尽/效果移除时传 `null`。不清除就会一直挂在
+  三端界面上误导玩家（计数类技能在 `end_phase_start` 清除是现成前例）。
+- 只影响展示，不参与结算：结算真相仍在技能自己的状态（WeakMap/计数）里，
+  登记只是把同一份状态同步一份给快照。两处不一致时以结算状态为准，所以
+  登记必须紧贴状态变化处写，不要事后补。
+- 纯内部状态（id 唯一计数之类）不要登记，也不要用 WeakMap 存——用
+  `ctx.nextInteractionId()` 等引擎能力，免得触发校验器的未登记警告。
 
 ## 手牌上限（`handLimit` / `rules.handLimitDelta`）
 
@@ -244,6 +275,7 @@ handLimit: (player) => Math.max(0, player.maxHp - player.hp),
 - 牌堆底（Phase 11）：`peekBottomCards`（只看不取）/ `drawBottomCards`（取牌）；牌堆顶只看：`peekTopCards`（不取走，傲才"观看牌堆顶"用）。
 - 势力/距离（Phase 11）：`getKingdom(player)` / `countKingdoms()`（存活势力数）/ `getDistance(attacker, target)` / `getAttackRange(player)` / `canReachForSlash(attacker, target, card?)`（可带本次杀牌，供条件型加成判断）。
 - 体力/给牌（Phase 11）：`healPlayer(target, amount, source, reason, logs)`（发 `heal`，返回实际回复量；桃/桃园/青囊/濒死救援都走这里）/ `loseHp(player, amount, reason, logs)`（发 `hp_lost`；调用方随后结算死亡/胜负）/ `giveCards(from, to, cards, reason, logs)`（发 `card_given`；给牌类技能一律走这里，不要直接 `target.hand.push`）。
+- 公开状态：`setPublicStatus(player, key, label | null)`（标记/计数/增伤等场上可见状态登记进快照 `statuses`，失效传 null 清除，见上「公开状态」一节）。
 - 杀动态加成（Phase 11）：`addSlashBonus(player, bonus)`（本回合生效；`extraUses` 杀次数+1、`ignoreDistance` / `ignoreDistanceIf(card)` 无距离、`extraTargets` 额外目标数、`unrespondable` / `unrespondableIf(card)` 不可被响应、`uncountedIf(card)` 不计入次数；谓词收到本次杀牌，`undefined` = 无实体牌的杀）/ `banSlashForTurn(player)`（本回合禁该角色使用【杀】，优先于连弩/不计次数等豁免，如天义拼点落败）/ `setDistanceForTurn(attacker, target, distance)`（本回合距离视为指定值，双向生效）/ `setCannotTargetOthers(player)` + `isTargetingOthersBlocked(player)`（本回合禁对其他角色使用牌）/ `addHandLimitDelta(target, delta)`（目标手牌上限修正，如流矢 -1）。
 - 拼点（Phase 11）：`pindian(initiator, target, logs)`（双方各随机亮一张手牌比点数，赢家获得两张拼点牌；平局视为发起者没赢；任一方无手牌返回 null；结算后发 `pindian_resolved`）。
 - 交互：`decide(request)` + `nextInteractionId()` + `shouldActivateOptionalEffect`。

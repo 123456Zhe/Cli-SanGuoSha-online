@@ -49,8 +49,20 @@ displayName: "勤政",
 kind: "triggered",
 description:
 "锁定技，你每使用或打出三张牌时，你随机获得一张【杀】或【闪】；每使用或打出五张牌时，你随机获得一张【桃】或【酒】；每使用或打出八张牌时，你随机获得一张【无中生有】或【决斗】。",
-triggers: ["card_used"],
+triggers: ["card_used", "turn_start", "end_phase_start"],
 onTrigger: {
+turn_start: (ctx, payload) => {
+const actor = payload.actor;
+if (actor && ctx.hasSkill(actor, "界骆统/勤政")) {
+ctx.setPublicStatus(actor, "界骆统/勤政", null);
+}
+},
+end_phase_start: (ctx, payload) => {
+const actor = payload.actor;
+if (actor && ctx.hasSkill(actor, "界骆统/勤政")) {
+ctx.setPublicStatus(actor, "界骆统/勤政", null);
+}
+},
 card_used: (ctx, payload, logs) => {
 const actor = payload.actor;
 if (!actor ||!actor.alive) {
@@ -67,6 +79,7 @@ const counts = ctx.skillCountsThisTurn.get(actor.id)?? new Map<string, number>()
 const count = (counts.get("勤政计数")?? 0) + 1;
 counts.set("勤政计数", count);
 ctx.skillCountsThisTurn.set(actor.id, counts);
+ctx.setPublicStatus(actor, "界骆统/勤政", `勤政·已用/打出${count}/8`);
 const pair = MILESTONES[count];
 if (!pair) {
 return;

@@ -51,7 +51,7 @@ import {
 import { createSkillHooks, SkillHooksContext } from "./skill-hooks.js";
 import type { SkillConversion } from "./skill-registry.js";
 import type { SlashKind } from "./card-utils.js";
-import { getHandLimit } from "./skill-rules.js";
+import { buildDerivedStatuses, getHandLimit } from "./skill-rules.js";
 import {
   canPlaySlashInTurn as canPlaySlashInTurnImpl,
   canUseAssault as canUseAssaultImpl,
@@ -90,6 +90,7 @@ import {
   NetworkPlayerConfig,
   Player,
   PlayerRole,
+  PublicStatus,
   RemovableCardOption,
   ResponseKind,
   ResponseOption,
@@ -214,6 +215,8 @@ import type { AiDriverContext } from "./ai-driver.js";
 export { TurnPhase, SkillName, PlayerRole } from "./types.js";
 export type {
   Player,
+  PublicStatus,
+  SnapshotPlayer,
   GameAction,
   GameSnapshot,
   GameInitOptions,
@@ -283,6 +286,13 @@ export class SanGuoGame {
 
   private skillFlagsThisTurn: Map<string, Set<SkillName>>;
 
+  /**
+   * 公开状态登记表（playerId → key → label）：包技能经 `setPublicStatus` 登记的
+   * 标记/计数/增伤等场上可见状态，快照 `statuses` 的一半来源（另一半是引擎派生）。
+   * 按 playerId 存，建局时必须清空——新局玩家 id 可能复用，残留会串局误导。
+   */
+  private publicStatuses: Map<string, Map<string, string>>;
+
   private readonly skillHooks: Record<SkillTrigger, SkillHook[]>;
 
   private responsePolicyByPlayer: Map<string, Partial<Record<ResponseKind, boolean>>>;
@@ -345,6 +355,7 @@ export class SanGuoGame {
     this.skillUsedThisRound = new Map();
     this.skillCountsThisTurn = new Map();
     this.skillFlagsThisTurn = new Map();
+    this.publicStatuses = new Map();
     this.skillHooks = createSkillHooks(this as unknown as SkillHooksContext);
     this.responsePolicyByPlayer = new Map();
     this.responseSelectionByPlayer = new Map();
@@ -373,15 +384,59 @@ export class SanGuoGame {
     );
   }
 
+  /**
+   * 登记/更新/清除一名玩家的公开状态（包技能 ctx 能力，见 docs/generals-pack-api.md）。
+   * 同 key 覆盖旧 label；label 传 null 清除该 key。状态失效（回合结束/标记耗尽/
+   * 觉醒完成等）时登记方必须主动清除，否则会一直挂在三端界面上误导玩家。
+   * 只影响快照展示，不参与任何结算判定——结算真相仍在技能自己的状态里。
+   * key 与引擎派生状态相同（如 "engine:hand-limit-delta"）时，登记的 label 覆盖派生 label。
+   */
+  setPublicStatus(player: Player, key: string, label: string | null): void {
+    if (label === null) {
+      const own = this.publicStatuses.get(player.id);
+      own?.delete(key);
+      if (own && own.size === 0) {
+        this.publicStatuses.delete(player.id);
+      }
+      return;
+    }
+    const own = this.publicStatuses.get(player.id) ?? new Map<string, string>();
+    own.set(key, label);
+    this.publicStatuses.set(player.id, own);
+  }
+
   getSnapshot(): GameSnapshot {
+    const nameById = new Map(this.players.map((player) => [player.id, player.name]));
     return {
       turn: this.turn,
+      round: this.round,
       currentPlayerId: this.players.length > 0 ? this.currentPlayer.id : "",
       phase: this.phase,
-      players: this.players.map((player) => ({
-        ...player,
-        hand: [...player.hand],
-      })),
+      players: this.players.map((player) => {
+        const registered: PublicStatus[] = [...(this.publicStatuses.get(player.id) ?? [])].map(
+          ([key, label]) => ({ key, label }),
+        );
+        const derived = buildDerivedStatuses(player, {
+          wineBuff: this.wineBuffPlayerIds.has(player.id),
+          slashBanned: this.slashBannedThisTurn.has(player.id),
+          cannotTargetOthers: this.cannotTargetOthersThisTurn.has(player.id),
+          slashBonuses: this.slashBonusThisTurn.get(player.id) ?? [],
+          distanceOverrides: [...(this.distanceOverrideThisTurn.get(player.id) ?? [])].map(
+            ([otherId, distance]) => ({ otherName: nameById.get(otherId) ?? otherId, distance }),
+          ),
+          skipDraw: this.skipDrawPhase === player.id,
+          skipPlay: this.skipPlayPhase === player.id,
+        });
+        return {
+          ...player,
+          hand: [...player.hand],
+          // 同 key 时登记状态覆盖引擎派生（如流矢登记 label 带来源，覆盖通用的手牌上限修正）。
+          statuses: [...registered, ...derived.filter((item) => !registered.some((own) => own.key === item.key))],
+          handLimit: getHandLimit(player),
+          usedSkillsThisTurn: [...(this.skillUsedThisTurn.get(player.id) ?? [])],
+          usedSkillsThisRound: [...(this.skillUsedThisRound.get(player.id) ?? [])],
+        };
+      }),
       winner: this.winner,
       gameOver: this.winner !== null,
       slashUsed: this.slashUsedThisTurn,

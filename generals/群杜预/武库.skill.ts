@@ -10,7 +10,8 @@
 // - 只计其他角色失装：自己失装不计——换武器时 `card_used` 已计一次，
 //   若 `equip_lost` 再计就会双计；自己装备被拆/被顺也不计（文本只说"其他角色"）。
 // - `card_used` 只计 reason === "使用"：装备牌被当响应"打出"（如经转换当闪）不计。
-// - 标记存在包内共享模块 `wuku-state.ts` 的 WeakMap 里（上限 3，见该文件）。
+// - 标记存在包内共享模块 `wuku-state.ts` 的 WeakMap 里（上限 3，见该文件），
+//   变化时经 syncWukuStatus 同步公开状态（武库×N），三端可见。
 // - 装备判定走 `ctx.isEquipCard`（引擎的装备列表，新增装备自动跟进），不要在包里硬编码装备名。
 import type {
   Player,
@@ -18,7 +19,7 @@ import type {
   SkillModule,
   SkillModuleCtx,
 } from "../../../types/generals-pack.js";
-import { addMark } from "./wuku-state.js";
+import { addMark, syncWukuStatus } from "./wuku-state.js";
 
 const SKILL_ID = "群杜预/武库";
 
@@ -43,6 +44,7 @@ export default {
         return;
       }
       const marks = addMark(holder);
+      syncWukuStatus(ctx, holder);
       logs.push(`${holder.name} 使用装备${payload.card.type}，【武库】标记 +1（当前 ${marks} 枚）`);
     },
     equip_lost: (ctx: SkillModuleCtx, payload: SkillEventPayload, logs: string[]) => {
@@ -55,6 +57,7 @@ export default {
         return;
       }
       const marks = addMark(holder);
+      syncWukuStatus(ctx, holder);
       logs.push(
         `${payload.actor?.name ?? "一名角色"}失去装备${payload.equip}，${holder.name} 【武库】标记 +1（当前 ${marks} 枚）`,
       );

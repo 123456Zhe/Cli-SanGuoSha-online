@@ -56,7 +56,7 @@ export function buildStatusLines(
   localPlayerId: string,
 ): string[] {
   const statusLines: string[] = [];
-  statusLines.push(`回合: ${snapshot.turn}`);
+  statusLines.push(`轮次: ${snapshot.round}  回合: ${snapshot.turn}`);
   statusLines.push(`当前玩家: ${labelPlayer(snapshot.currentPlayerId)}`);
   statusLines.push(`阶段: ${snapshot.phase}`);
   statusLines.push(`牌堆: ${snapshot.deckCount}  弃牌堆: ${snapshot.discardCount}`);
@@ -66,8 +66,34 @@ export function buildStatusLines(
     const status = player.alive ? (player.faceDown ? "存活·翻面" : "存活") : "阵亡";
     const chainedMark = player.alive && player.chained ? "·连环" : "";
     const identity = !player.alive ? player.role : player.role === PlayerRole.Lord ? PlayerRole.Lord : "未知";
-    const hand = player.isAI ? `${player.hand.length} 张` : describeHand(player.hand);
-    const skills = player.skills.length > 0 ? player.skills.join("、") : "无";
+    // 手牌上限：优先用快照下发的计算值，老快照回退本地 getHandLimit（与引擎同一纯函数）。
+    const handLimit = player.handLimit ?? getHandLimit(player);
+    const handLimitDelta = player.handLimitDeltaExtra
+      ? `（上限修正 ${player.handLimitDeltaExtra > 0 ? "+" : ""}${player.handLimitDeltaExtra}）`
+      : "";
+    const hand = player.isAI
+      ? `${player.hand.length}/${handLimit} 张${handLimitDelta}`
+      : `${describeHand(player.hand)}（${player.hand.length}/${handLimit}）${handLimitDelta}`;
+    const usedSkills = new Set([...(player.usedSkillsThisTurn ?? []), ...(player.usedSkillsThisRound ?? [])]);
+    const shortSkill = (id: string) => id.split("/").pop() ?? id;
+    const skills =
+      player.skills.length > 0
+        ? player.skills
+            .map((id) =>
+              [...usedSkills].some((entry) => entry === id || shortSkill(entry) === shortSkill(id))
+                ? `${id}（已用）`
+                : id,
+            )
+            .join("、")
+        : "无";
+    const delayed =
+      player.delayedTricks.length > 0
+        ? ` | 判定区:${player.delayedTricks.map((trick) => trick.cardType).join("、")}`
+        : "";
+    const statuses =
+      player.statuses && player.statuses.length > 0
+        ? ` | 状态:${player.statuses.map((entry) => entry.label).join("、")}`
+        : "";
     const weapon = player.weapon ?? "无";
     const armor = player.armor ?? "无";
     const attackHorse = player.attackHorse ?? "无";
@@ -83,7 +109,7 @@ export function buildStatusLines(
       }
     }
     statusLines.push(
-      `- ${player.name}[${player.general}] | 身份 ${identity} | HP ${Math.max(player.hp, 0)}/${player.maxHp} | 手牌 ${hand} | 装备 武器:${weapon} 防具:${armor} +1马:${defenseHorse} -1马:${attackHorse} 宝物:${treasure} | 技能 ${skills}${reachInfo} | ${status}${chainedMark}`,
+      `- ${player.name}[${player.general}] | 身份 ${identity} | HP ${Math.max(player.hp, 0)}/${player.maxHp} | 手牌 ${hand} | 装备 武器:${weapon} 防具:${armor} +1马:${defenseHorse} -1马:${attackHorse} 宝物:${treasure}${delayed}${statuses} | 技能 ${skills}${reachInfo} | ${status}${chainedMark}`,
     );
   }
   if (snapshot.gameOver) {

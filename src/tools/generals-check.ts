@@ -361,6 +361,25 @@ const lintPack = (dir: string, folder: string, push: (level: CheckIssueLevel, me
     lintDeclarativeSkill(skillParsed.value, skill, push);
   }
 
+  // 公开状态 lint：包代码用 WeakMap/WeakSet 存跨回合状态（标记/计数/增伤）却全包
+  // 没有 setPublicStatus 登记——这类状态引擎快照拿不到，三端界面看不见（武库标记
+  // 曾因此长期不可见）。剥离注释/字符串后匹配，注释里提 WeakMap 不误报；
+  // 共享状态模块（*-state.ts 等非技能文件）一并扫描。
+  const packCodeFiles = readdirSync(join(dir, folder)).filter(
+    (entry) => entry.endsWith(".ts") || entry.endsWith(".mjs"),
+  );
+  const packCode = packCodeFiles
+    .map((entry) => stripCommentsAndStrings(readFileSync(join(dir, folder, entry), "utf-8")))
+    .join("\n");
+  if (/\bWeak(?:Map|Set)\b/.test(packCode) && !/\bsetPublicStatus\b/.test(packCode)) {
+    push(
+      "warning",
+      "包代码用 WeakMap/WeakSet 存状态但全包没有 setPublicStatus 登记：标记/计数等场上可见状态" +
+        "不会出现在快照 statuses 里，三端看不到（状态变化处登记、失效时传 null 清除；" +
+        "纯内部状态如 id 计数请改用 ctx.nextInteractionId() 等方式避开 WeakMap）",
+    );
+  }
+
   return {
     folder,
     ...(name !== undefined ? { name } : {}),

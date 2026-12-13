@@ -39,6 +39,7 @@ export default {
       const holder = payload.actor;
       if (!holder || !ctx.hasSkill(holder, SKILL_ID)) return;
       usedCount.delete(holder);
+      ctx.setPublicStatus(holder, SKILL_ID, null);
     },
     card_used: (ctx: SkillModuleCtx, payload: SkillEventPayload): void => {
       const holder = payload.actor;
@@ -46,7 +47,9 @@ export default {
       if (ctx.currentPlayer !== holder) return;
       if (ctx.phase !== "出牌阶段") return;
       if (payload.targets === undefined) return;
-      usedCount.set(holder, (usedCount.get(holder) ?? 0) + 1);
+      const count = (usedCount.get(holder) ?? 0) + 1;
+      usedCount.set(holder, count);
+      ctx.setPublicStatus(holder, SKILL_ID, `精策·用牌${count}（需≥体力${holder.hp}）`);
     },
     discard_phase_start: async (
       ctx: SkillModuleCtx,
@@ -56,6 +59,8 @@ export default {
       const holder = payload.actor;
       if (!holder || !ctx.hasSkill(holder, SKILL_ID)) return;
       const count = usedCount.get(holder) ?? 0;
+      // 出牌阶段已结束，计数状态到此失效（无论是否发动）。
+      ctx.setPublicStatus(holder, SKILL_ID, null);
       if (count < holder.hp) return;
       if (!(await ctx.shouldActivateOptionalEffect(holder, SKILL_ID))) return;
       const drawn = ctx.drawCards(holder.id, 2);

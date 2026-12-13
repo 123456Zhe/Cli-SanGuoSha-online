@@ -303,3 +303,35 @@ void test("校验器：文案丢牌名应报错，带【】的正确文案不误
   );
   assert.ok(!messages.some((message) => message.includes("没丢牌名") && message.includes("疑似丢牌名")), "带【】的正确文案不应被误报");
 });
+
+void test("校验器：WeakMap 存状态但未登记公开状态应警告，登记后不警告", async () => {
+  const skill = (register: boolean): string =>
+    [
+      "const marks = new WeakMap();",
+      "export default {",
+      "  id: '标记技',",
+      "  displayName: '标记技',",
+      "  kind: 'triggered',",
+      "  triggers: ['card_used'],",
+      "  description: '测试标记技能',",
+      "  onTrigger: { card_used: (ctx, payload) => {",
+      "    const actor = payload.actor;",
+      "    if (!actor) return;",
+      "    marks.set(actor, (marks.get(actor) ?? 0) + 1);",
+      ...(register ? ["    ctx.setPublicStatus(actor, '测试将/标记技', '标记×1');"] : []),
+      "  } },",
+      "};",
+    ].join("\n");
+  writePack("测试将", validGeneral({ name: "测试将", skills: ["标记技"] }), { 标记技: skill(false) });
+  const unregistered = await checkGeneralPacks({ dir: root });
+  assert.ok(
+    unregistered.issues.some((issue) => issue.level === "warning" && issue.message.includes("setPublicStatus")),
+    unregistered.issues.map((issue) => issue.message).join(" | "),
+  );
+  writePack("测试将", validGeneral({ name: "测试将", skills: ["标记技"] }), { 标记技: skill(true) });
+  const registered = await checkGeneralPacks({ dir: root });
+  assert.ok(
+    !registered.issues.some((issue) => issue.message.includes("setPublicStatus")),
+    registered.issues.map((issue) => issue.message).join(" | "),
+  );
+});

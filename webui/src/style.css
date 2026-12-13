@@ -183,6 +183,43 @@ main {
 .pc-extra {
   font-size: 12px;
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.pc-tricks,
+.pc-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.pc-row-label {
+  color: var(--muted);
+}
+
+.trick-item {
+  background: var(--panel-2);
+  border: 1px solid var(--red);
+  color: #e0a3a1;
+  border-radius: 4px;
+  padding: 1px 6px;
+  overflow-wrap: anywhere;
+}
+
+.status-item {
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  overflow-wrap: anywhere;
+}
+
+.pc-skill-used {
+  color: var(--muted);
 }
 
 .pc-skills {

@@ -9,6 +9,8 @@ import {
 
 export const NETWORK_PROTOCOL_VERSION = 4;
 
+/** 快照玩家原样透传公开信息字段（statuses/handLimit/usedSkillsThisTurn/usedSkillsThisRound，
+ * 旧客户端忽略未知字段，向后兼容不 bump 版本）；只遮手牌/身份/木牛内牌。 */
 export type PublicPlayer = Omit<GameSnapshot["players"][number], "hand" | "role" | "treasureCards"> & {
   hand: GameSnapshot["players"][number]["hand"] | null;
   handCount: number;

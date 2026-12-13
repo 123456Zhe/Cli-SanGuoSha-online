@@ -1,6 +1,5 @@
 import type {
 Card,
-Player,
 SkillEventPayload,
 SkillModule,
 SkillModuleCtx,
@@ -21,13 +20,12 @@ SkillModuleCtx,
 // 但 buildUsableSources 只含手牌+木牛内牌，装备区不在候选里，暂不支持。
 // - 获得武器：装备区只存类型不存牌实体（Player.weapon 为 WeaponType），
 // 按引擎 createCard 的惯例重建一张牌（colorless / suit none / rank 0），
-// id 用 WeakMap 计数保证唯一（不用 Math.random）；来源武器槽直接置 null。
+// id 用 ctx.nextInteractionId() 保证唯一（不用 Math.random）；来源武器槽直接置 null。
 // - 限制：来源武器槽是直接赋值，equip_lost 钩子不触发（枭姬不联动）；
 // 弃置仅限手牌。
 
 const SKILL_ID = "潘璋/夺刀";
 const SLASH_TYPES = new Set(["杀", "火杀", "雷杀"]);
-const lootCounts = new WeakMap<Player, number>();
 
 export default {
 id: "夺刀",
@@ -68,10 +66,8 @@ return;
 }
 await ctx.discardCards([discarded], target, "弃置", logs);
 source.weapon = null;
-const count = (lootCounts.get(target)?? 0) + 1;
-lootCounts.set(target, count);
 const loot: Card = {
-id: `夺刀-${weaponType}-${count}`,
+id: `夺刀-${weaponType}-${ctx.nextInteractionId()}`,
 type: weaponType,
 color: "colorless",
 suit: "none",

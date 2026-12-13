@@ -61,6 +61,7 @@ turn_start: (ctx: SkillModuleCtx, payload: SkillEventPayload): void => {
 const holder = payload.actor;
 if (!holder ||!ctx.hasSkill(holder, SKILL_ID)) return;
 damageBoost.delete(holder);
+ctx.setPublicStatus(holder, SKILL_ID, null);
 },
 before_draw: async (
 ctx: SkillModuleCtx,
@@ -91,6 +92,7 @@ ctx.discardPile.push(card);
 if (take) {
 payload.drawCount = 0;
 damageBoost.set(holder, true);
+ctx.setPublicStatus(holder, SKILL_ID, "裸衣·增伤");
 logs.push(
 `${holder.name} 发动【裸衣】，展示牌堆顶 ${shown.length} 张牌，获得其中 ${kept.length} 张并放弃摸牌，直到下回合开始杀/决斗伤害+1`,
 );

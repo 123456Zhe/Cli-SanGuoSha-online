@@ -20,7 +20,7 @@ import type {
   SkillModule,
   SkillModuleCtx,
 } from "../../../types/generals-pack.js";
-import { consumeMark, getMarks } from "./wuku-state.js";
+import { consumeMark, getMarks, syncWukuStatus } from "./wuku-state.js";
 
 const SKILL_ID = "群杜预/灭吴";
 const countKey = (to: string): string => `灭吴:${to}`;
@@ -90,6 +90,7 @@ export default {
     logs: string[],
   ): void => {
     consumeMark(player);
+    syncWukuStatus(ctx, player);
     const counts = ctx.skillCountsThisTurn.get(player.id) ?? new Map<string, number>();
     counts.set(countKey(conversion.to), (counts.get(countKey(conversion.to)) ?? 0) + 1);
     ctx.skillCountsThisTurn.set(player.id, counts);

@@ -63,6 +63,10 @@ export default {
         return;
       }
       targets.add(targetId);
+      const names = [...targets].map(
+        (id) => ctx.players.find((p) => p.id === id)?.name ?? id,
+      );
+      ctx.setPublicStatus(actor, "界王平/兵略", `兵略·已飞军：${names.join("、")}`);
       const drawn = ctx.drawCards(actor.id, 2);
       logs.push(
         `${actor.name} 的兵略生效（第一次对 ${target?.name ?? targetId} 发动飞军），摸 ${drawn} 张牌`,

@@ -68,6 +68,7 @@ export default {
       }
       ctx.addHandLimitDelta(actor, delta);
       liushiAffected.delete(actor);
+      ctx.setPublicStatus(actor, "engine:hand-limit-delta", null);
     },
   },
 } satisfies SkillModule;

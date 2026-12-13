@@ -4,7 +4,7 @@
 // 与群杜预 wuku-state.ts、界王平兵略的跨回合状态同一写法）。本文件不是技能文件，
 // loader 与校验器不枚举它，只被同目录的两个 .skill.ts 以 `./fang-state.js` 引用
 // （NodeNext 风格 .js 后缀）。
-import type { Card, Player } from "../../../types/generals-pack.js";
+import type { Card, Player, SkillModuleCtx } from "../../../types/generals-pack.js";
 
 const fang = new WeakMap<Player, Card[]>();
 
@@ -12,6 +12,16 @@ const fang = new WeakMap<Player, Card[]>();
 export const getFang = (player: Player): Card[] => [...(fang.get(player) ?? [])];
 
 /** 置一张牌为"方"。 */
+/** 把"方"同步到公开状态（带牌名与点数，方统凑 36 要看；0 张清除）。 */
+export const syncFangStatus = (ctx: SkillModuleCtx, player: Player): void => {
+  const pile = getFang(player);
+  ctx.setPublicStatus(
+    player,
+    "张梁/方",
+    pile.length > 0 ? `方×${pile.length}：${pile.map((card) => `${card.type}${card.rank}`).join("、")}` : null,
+  );
+};
+
 export const addFang = (player: Player, card: Card): void => {
   const list = fang.get(player) ?? [];
   list.push(card);

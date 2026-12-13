@@ -23,7 +23,7 @@ import type {
   SkillModule,
   SkillModuleCtx,
 } from "../../../types/generals-pack.js";
-import { addFang, getFang } from "./fang-state.js";
+import { addFang, getFang, syncFangStatus } from "./fang-state.js";
 
 const SKILL_ID = "张梁/集军";
 
@@ -71,6 +71,7 @@ export default {
       const [taken] = ctx.discardPile.splice(index, 1);
       if (!taken) return;
       addFang(holder, taken);
+      syncFangStatus(ctx, holder);
       const pile = getFang(holder);
       logs.push(
         `${holder.name} 发动【集军】，判定结果为${taken.type}（${taken.rank}点），将其置于武将牌上称为“方”（当前${pile.length}张：${pile.map((item) => `${item.type}${item.rank}`).join("、")}）`,

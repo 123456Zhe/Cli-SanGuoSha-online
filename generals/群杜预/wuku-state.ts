@@ -6,7 +6,7 @@
 //
 // 装备判定不要在这里硬编码装备名：走 `ctx.isEquipCard`（引擎的装备列表，新增装备
 // 自动跟进）。本文件曾硬编码 24 种装备名，引擎新增装备时武库会静默漏计（2026-11-09 巡检）。
-import type { Player } from "../../../types/generals-pack.js";
+import type { Player, SkillModuleCtx } from "../../../types/generals-pack.js";
 
 const MAX_MARKS = 3;
 const marks = new WeakMap<Player, number>();
@@ -27,6 +27,12 @@ export const consumeMark = (player: Player): boolean => {
   }
   marks.set(player, current - 1);
   return true;
+};
+
+/** 把武库标记数同步到公开状态（0 枚清除）；标记变化处（获得/移去）必须调用。 */
+export const syncWukuStatus = (ctx: SkillModuleCtx, player: Player): void => {
+  const count = getMarks(player);
+  ctx.setPublicStatus(player, "群杜预/武库", count > 0 ? `武库×${count}` : null);
 };
 
 export const isAwakened = (player: Player): boolean => awakened.get(player) ?? false;

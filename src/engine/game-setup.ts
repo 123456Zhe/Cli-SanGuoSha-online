@@ -48,6 +48,8 @@ export type GameSetupContext = {
   phase: TurnPhase;
   pickRandomUnusedGeneral(usedGeneralNames: Set<string>): GeneralDefinition;
   players: Player[];
+  /** 公开状态登记表（建局时清空，防 playerId 复用串局）。 */
+  publicStatuses: Map<string, Map<string, string>>;
   resolveGeneralByName(generalName: string): GeneralDefinition;
   responsePolicyByPlayer: Map<string, Partial<Record<ResponseKind, boolean>>>;
   responseSelectionByPlayer: Map<string, Partial<Record<ResponseKind, string>>>;
@@ -111,6 +113,7 @@ export async function initDefaultGame(
   ctx.skillUsedThisRound = new Map();
   ctx.skillCountsThisTurn = new Map();
   ctx.skillFlagsThisTurn = new Map();
+  ctx.publicStatuses = new Map();
   ctx.responsePolicyByPlayer.clear();
   ctx.responseSelectionByPlayer.clear();
   ctx.optionalEffectDecisions.clear();
@@ -186,6 +189,7 @@ export async function initNetworkGame(
   ctx.skillUsedThisRound = new Map();
   ctx.skillCountsThisTurn = new Map();
   ctx.skillFlagsThisTurn = new Map();
+  ctx.publicStatuses = new Map();
   ctx.responsePolicyByPlayer.clear();
   ctx.responseSelectionByPlayer.clear();
   ctx.optionalEffectDecisions.clear();

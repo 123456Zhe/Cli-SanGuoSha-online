@@ -80,10 +80,13 @@ export default {
     if (result.winner.id === player.id) {
       ctx.addSlashBonus(player, { extraUses: 1, ignoreDistance: true, extraTargets: 1 });
       tianyiWon.add(player);
+      ctx.setPublicStatus(player, SKILL_ID, "天义获胜");
       logs.push(
         `${player.name} 的【天义】拼点获胜：本回合使用【杀】无距离限制、次数上限+1、目标上限+1`,
       );
     } else {
+      tianyiWon.delete(player);
+      ctx.setPublicStatus(player, SKILL_ID, null);
       ctx.banSlashForTurn(player);
       logs.push(`${player.name} 的【天义】拼点落败：本回合不能使用【杀】`);
     }
@@ -93,6 +96,13 @@ export default {
     turn_start: (ctx: SkillModuleCtx, payload) => {
       if (payload.actor) {
         tianyiWon.delete(payload.actor);
+        ctx.setPublicStatus(payload.actor, SKILL_ID, null);
+      }
+    },
+    // 获胜加成只限自己回合：回合结束即清公开状态，不残留到他人回合误导。
+    end_phase_start: (ctx: SkillModuleCtx, payload) => {
+      if (payload.actor && ctx.hasSkill(payload.actor, SKILL_ID)) {
+        ctx.setPublicStatus(payload.actor, SKILL_ID, null);
       }
     },
     slash_additional_targets: async (ctx: SkillModuleCtx, payload, logs: string[]) => {

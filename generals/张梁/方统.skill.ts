@@ -24,7 +24,7 @@ import type {
   SkillModule,
   SkillModuleCtx,
 } from "../../../types/generals-pack.js";
-import { getFang, removeFang } from "./fang-state.js";
+import { getFang, removeFang, syncFangStatus } from "./fang-state.js";
 
 const SKILL_ID = "张梁/方统";
 
@@ -90,6 +90,7 @@ export default {
       for (const item of taken) {
         ctx.discardPile.push(item);
       }
+      syncFangStatus(ctx, holder);
       const sum =
         discarded.rank + taken.reduce((total, item) => total + item.rank, 0);
       const others = ctx.players.filter(

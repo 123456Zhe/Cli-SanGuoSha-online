@@ -279,7 +279,7 @@ handLimit: (player) => Math.max(0, player.maxHp - player.hp),
 - 杀动态加成（Phase 11）：`addSlashBonus(player, bonus)`（本回合生效；`extraUses` 杀次数+1、`ignoreDistance` / `ignoreDistanceIf(card)` 无距离、`extraTargets` 额外目标数、`unrespondable` / `unrespondableIf(card)` 不可被响应、`uncountedIf(card)` 不计入次数；谓词收到本次杀牌，`undefined` = 无实体牌的杀）/ `banSlashForTurn(player)`（本回合禁该角色使用【杀】，优先于连弩/不计次数等豁免，如天义拼点落败）/ `setDistanceForTurn(attacker, target, distance)`（本回合距离视为指定值，双向生效）/ `setCannotTargetOthers(player)` + `isTargetingOthersBlocked(player)`（本回合禁对其他角色使用牌）/ `addHandLimitDelta(target, delta)`（目标手牌上限修正，如流矢 -1）。
 - 拼点（Phase 11）：`pindian(initiator, target, logs)`（双方各随机亮一张手牌比点数，赢家获得两张拼点牌；平局视为发起者没赢；任一方无手牌返回 null；结算后发 `pindian_resolved`）。
 - 交互：`decide(request)` + `nextInteractionId()` + `shouldActivateOptionalEffect`。
-- 弃牌/失去牌：`requestDiscardSelection` / `requestFlexibleDiscard` / `removeHandCardAt` / `removeUsableCardBySourceId` / `discardFromPlayerHand` / `discardSelfCards` / `discardCards`（牌因弃置/判定入堆的中央入口，见下）。
+- 弃牌/失去牌：`requestDiscardSelection`（只含手牌 + 木牛内牌，不可放弃）/ `requestDiscardAnyCard`（"弃置一张牌"含装备区，可选 `allowPass`，直接弃置并结算失去装备；范围见 `buildAnyDiscardSources`）/ `requestFlexibleDiscard` / `removeHandCardAt` / `removeUsableCardBySourceId` / `discardFromPlayerHand` / `discardSelfCards` / `discardCards`（牌因弃置/判定入堆的中央入口，见下）。
 - 伤害/死亡：`applyDamage`（随后必须自己结算死亡/胜负，见下）、`useSlash(attacker, target, {kind, card})`（完整结算一张杀：含闪响应/铁骑/藤甲/濒死/胜负/回合推进）。
 - 回合状态：`skillUsedThisTurn` / `markSkillUsed`（外部技能无 `oncePerTurn` 自动限制，需要限次请在 `canUse` 里查 `skillUsedThisTurn` 并在 `play` 里 `markSkillUsed`）。
 - 牌类判定：`isEquipCard(cardType)`（是否为装备牌，引擎的装备列表，新增装备自动跟进；不要在包里硬编码装备名——群杜预/武库曾因此静默漏计）。

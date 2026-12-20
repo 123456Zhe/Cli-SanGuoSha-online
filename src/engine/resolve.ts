@@ -103,6 +103,7 @@ export function resolveSlash(
   kind: SlashKind = "normal",
   damageCard?: Card,
   skipAdditionalTargets = false,
+  siblingTargetIds: readonly string[] = [],
 ): Promise<string[]> {
   return (async () => {
     const kindName = kind === "fire" ? CardType.FireSlash : kind === "thunder" ? CardType.ThunderSlash : CardType.Slash;
@@ -139,7 +140,15 @@ export function resolveSlash(
     if (!skipAdditionalTargets) {
       await ctx.emitSkillTrigger("slash_additional_targets", additional, logs);
     }
-    const extraTargets = (additional.targets ?? []).filter((item) => item.alive && item.id !== target.id);
+    // 去重：追加目标不能是本次目标本身、同一张杀的其他主目标（方天画戟多目标时各主目标
+    // 逐个结算，`siblingTargetIds` 为全部主目标），也不能在列表里重复出现——否则同一角色会被
+    // 重复结算（#25 短兵）。
+    const seenExtraIds = new Set<string>([target.id, ...siblingTargetIds]);
+    const extraTargets = (additional.targets ?? []).filter((item) => {
+      if (!item.alive || seenExtraIds.has(item.id)) return false;
+      seenExtraIds.add(item.id);
+      return true;
+    });
     for (const extra of extraTargets) {
       logs.push(`${attacker.name} 的杀追加目标 ${extra.name}`);
       logs.push(...(await resolveSlash(ctx, attacker, extra, fromSerpent, kind, damageCard, true)));

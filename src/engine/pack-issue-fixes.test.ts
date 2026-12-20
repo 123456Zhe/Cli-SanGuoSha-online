@@ -132,3 +132,77 @@ void test("#24 流矢：被闪抵消时不记手牌上限 -1", async () => {
   assert.equal(target.hp, 4, logs.join("\n"));
   assert.equal(target.handLimitDeltaExtra ?? 0, 0, "未造成伤害不应减手牌上限");
 });
+
+// ───────────────────────────── #25 丁奉「奋迅」「短兵」 ─────────────────────────────
+
+void test("#25 奋迅：目标被第三方杀死，丁奉回合结束仍须弃一张牌", async () => {
+  const { game, players } = await setup(["丁奉", undefined, undefined, undefined]);
+  const [dingfeng, target] = players as [Player, Player];
+  dingfeng.hand = [card(CardType.Wine, "club", 3)];
+  const action = skillAction(game, dingfeng.id, "丁奉/奋迅");
+  assert.ok(action, "奋迅应可发动");
+  await game.playAction(dingfeng.id, action, target.id);
+  // 目标被他人杀死（不是丁奉造成的伤害）。
+  target.hp = 0;
+  target.alive = false;
+  const logs = await emit(game, "end_phase_start", { actor: dingfeng });
+  assert.equal(dingfeng.hand.length, 0, `应弃置一张牌：\n${logs.join("\n")}`);
+  assert.ok(logs.some((line) => line.includes(`未对 ${target.name} 造成过伤害，弃置一张牌`)), logs.join("\n"));
+  const labels = (game.getSnapshot().players.find((p) => p.id === dingfeng.id)?.statuses ?? []).map((s) => s.label);
+  assert.ok(!labels.some((label) => label.startsWith("奋迅")), "结算后应清除公开状态");
+});
+
+void test("#25 奋迅：手牌为空但木牛流马里有牌时，从木牛里弃一张", async () => {
+  const { game, players } = await setup(["丁奉", undefined, undefined, undefined]);
+  const [dingfeng, target] = players as [Player, Player];
+  dingfeng.hand = [];
+  dingfeng.treasure = CardType.WoodenOx;
+  dingfeng.treasureCards = [card(CardType.Wine, "club", 3)];
+  const action = skillAction(game, dingfeng.id, "丁奉/奋迅");
+  assert.ok(action, "奋迅应可发动");
+  await game.playAction(dingfeng.id, action, target.id);
+  const logs = await emit(game, "end_phase_start", { actor: dingfeng });
+  assert.equal(dingfeng.treasureCards.length, 0, `应弃置木牛流马里的牌：\n${logs.join("\n")}`);
+  assert.ok(logs.some((line) => line.includes("弃置一张牌")), logs.join("\n"));
+});
+
+void test("#25 奋迅：造成过伤害则不弃牌，下一次结算不残留记录", async () => {
+  const { game, players } = await setup(["丁奉", undefined, undefined, undefined]);
+  const [dingfeng, target] = players as [Player, Player];
+  dingfeng.hand = [card(CardType.Wine, "club", 3)];
+  const action = skillAction(game, dingfeng.id, "丁奉/奋迅");
+  assert.ok(action);
+  await game.playAction(dingfeng.id, action, target.id);
+  await emit(game, "after_damage", { source: dingfeng, target, damage: 1 });
+  await emit(game, "end_phase_start", { actor: dingfeng });
+  assert.equal(dingfeng.hand.length, 1, "造成过伤害不应弃牌");
+  const again = await emit(game, "end_phase_start", { actor: dingfeng });
+  assert.equal(dingfeng.hand.length, 1, again.join("\n"));
+});
+
+void test("#25 短兵：追加候选排除 payload.targets 里已有的目标，不重复追加", async () => {
+  const { game, players } = await setup(["丁奉", undefined, undefined, undefined]);
+  const [dingfeng, primary, , other] = players as [Player, Player, Player, Player];
+  // 4 人环：甲与乙、丁距离均为 1。本次杀主目标乙，已有追加目标丁 → 不应再把丁加进去。
+  const payload = { source: dingfeng, target: primary, targets: [other] as Player[] };
+  await emit(game, "slash_additional_targets", payload);
+  assert.deepEqual(
+    payload.targets.map((p) => p.id),
+    [other.id],
+    "已在目标列表里的角色不应被重复追加",
+  );
+});
+
+void test("#25 引擎：同一张杀的其他主目标（方天画戟）被钩子追加时剔除，不重复结算", async () => {
+  const { game, players } = await setup(["丁奉", undefined, undefined, undefined]);
+  const [dingfeng, primary, , sibling] = players as [Player, Player, Player, Player];
+  const slash = card(CardType.Slash, "spade", 7);
+  // 丁是同一张杀的另一名主目标（钩子看不见）；短兵会把它当作候选，自动应答选中它。
+  const resolveSlash = (game as unknown as {
+    resolveSlash(a: Player, t: Player, s: boolean, k: string, c: Card, sib: string[]): Promise<string[]>;
+  }).resolveSlash.bind(game);
+  const logs = await resolveSlash(dingfeng, primary, false, "normal", slash, [primary.id, sibling.id]);
+  assert.equal(sibling.hp, 4, `其他主目标不应因追加而被额外结算：\n${logs.join("\n")}`);
+  assert.ok(!logs.some((line) => line.includes(`追加目标 ${sibling.name}`) && line.startsWith(`${dingfeng.name} 的杀`)), logs.join("\n"));
+  assert.equal(primary.hp, 3, "主目标照常受到伤害");
+});

@@ -85,6 +85,8 @@ export type PlayExecuteContext = {
     fromSerpent?: boolean,
     kind?: "normal" | "fire" | "thunder",
     damageCard?: Card,
+    /** 同一张杀的全部主目标 id（方天画戟多目标）：追加目标钩子 push 进来的这些角色会被剔除，避免重复结算。 */
+    siblingTargetIds?: readonly string[],
   ): Promise<string[]>;
   resolveSnatch(user: Player, target: Player, selectedCardId?: string): Promise<string[]>;
   resolveUsedCard(
@@ -440,8 +442,9 @@ export async function resolveUsedCard(
       ctx.noteSlashUsed(player, usedCard);
     }
     const slashTargets = await ctx.expandSlashTargets(player, ctx.mustGetPlayer(targetId), player.hand.length === 0);
+    const slashTargetIds = slashTargets.map((item) => item.id);
     for (const slashTarget of slashTargets) {
-      logs.push(...(await ctx.resolveSlash(player, slashTarget, false, slashKindOf(player, usedCard.type), usedCard)));
+      logs.push(...(await ctx.resolveSlash(player, slashTarget, false, slashKindOf(player, usedCard.type), usedCard, slashTargetIds)));
     }
   } else if (usedCard.type === CardType.Peach) {
     await ctx.healPlayer(player, 1, player, "桃", logs);

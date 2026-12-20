@@ -1366,8 +1366,9 @@ export class SanGuoGame {
     fromSerpent = false,
     kind: "normal" | "fire" | "thunder" = "normal",
     damageCard?: Card,
+    siblingTargetIds: readonly string[] = [],
   ): Promise<string[]> {
-    return resolveSlashImpl(this as unknown as ResolveContext, attacker, target, fromSerpent, kind, damageCard);
+    return resolveSlashImpl(this as unknown as ResolveContext, attacker, target, fromSerpent, kind, damageCard, false, siblingTargetIds);
   }
 
   private resolveDismantle(user: Player, target: Player, selectedCardId?: string): Promise<string[]> {

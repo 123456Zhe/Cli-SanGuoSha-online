@@ -333,7 +333,8 @@ const lintPack = (dir: string, folder: string, push: (level: CheckIssueLevel, me
       push("error", `${skill}：同时存在 .skill.json 与 .skill.{ts,mjs}，双源真相（loader 只用 JSON），请删掉一个`);
     }
     // 代码技能源码扫描：SkillEventPayload 没有 `player` 字段（2026-11-10 诸葛瑾/弘援笔误，
-    // 读 payload.player 恒为 undefined 导致技能静默不生效；generals/ 不进 typecheck，拦不住）。
+    // 读 payload.player 恒为 undefined 导致技能静默不生效；当时 generals/ 不进 typecheck，拦不住。
+    // 现在 `npm run typecheck` 会类型检查仓库内 generals/，但 `--dir` 指向的外部包目录仍只靠这条扫描）。
     // 先剥离注释与字符串再匹配——注释/字符串里的同名文本不应误报。
     for (const ext of [".skill.ts", ".skill.mjs"]) {
       const codePath = `${base}${ext}`;

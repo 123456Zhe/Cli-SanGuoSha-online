@@ -8,6 +8,13 @@
 #   基线内不报错，**新增**违规仍然让 job 失败。修掉历史错误后跑
 #   `npx eslint src --ext .ts --prune-suppressions` 收缩基线；`--pass-on-unpruned-suppressions`
 #   保证在收缩之前不会因为「修好了反倒失败」。
+#   Lint 范围是 `src/` + `generals/`（武将包，类型信息来自 `tsconfig.generals.json`）。
+# - Typecheck：`npm run typecheck` = `tsc --noEmit`（src/）+ `tsc -p tsconfig.generals.json`
+#   （generals/ 与 examples/generals/ 的技能包，验证包里的 `satisfies SkillModule`）。
+# - 同步检查：`rules:check`（rules.md 武将章节与武将库同步）、`examples:check`
+#   （examples/generals/ 与 generals/ 逐字节镜像）。
+# - 单测：`npm test`（node --test，src 下全部 *.test.ts）。WebUI 中继测试要读
+#   `webui/dist`，所以先 `npm run webui:build`。
 # - 自对局冒烟：`npm run generals:check -- --strict --selfplay=5`，对 `generals/`
 #   下每个武将强制上场跑 5 局不变量断言，并让 `--strict` 把 lint 警告也视为失败。
 name: CI
@@ -60,3 +67,48 @@ jobs:
       # 每个武将强制上场跑 5 局，断言不变量；--strict 让警告也失败。
       - name: Self-play smoke test
         run: npm run generals:check -- --strict --selfplay=5
+
+  typecheck:
+    name: Typecheck + sync checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      # src/ + generals/（技能包）类型检查。
+      - name: Typecheck
+        run: npm run typecheck
+      - name: rules.md in sync
+        run: npm run rules:check
+      - name: examples/generals mirror in sync
+        run: npm run examples:check
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            webui/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      # WebUI 中继测试（src/webui/relay.test.ts）要求 webui/dist 存在。
+      - name: Build WebUI
+        run: |
+          cd webui && npm ci
+          npm run build
+      - name: Test
+        run: npm test

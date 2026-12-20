@@ -13,7 +13,7 @@
 // - 不改写 `payload.canceled`，忠勇只令目标弃牌、不取消本次杀。
 //
 // 注意：只 `import type`，类型信息运行时被完全擦除，故这个相对路径不影响实际加载。
-import type { SkillModule, SkillModuleCtx} from "../../../types/generals-pack.js";
+import type { SkillModule } from "../../../types/generals-pack.js";
 
 export default {
 id: "忠勇",

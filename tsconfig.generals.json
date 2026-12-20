@@ -1,0 +1,27 @@
+// 武将包类型检查（issue #29）：`npm run typecheck` 在 `tsc --noEmit`（src/）之后跑
+// `tsc -p tsconfig.generals.json`，让包里写的 `satisfies SkillModule` 真正被验证。
+//
+// rootDirs 说明：`generals/<武将>/` 与镜像 `examples/generals/<武将>/` 必须逐字节相同
+// （`npm run examples:check`），所以两边的包都写 `../../../types/generals-pack.js`——这个
+// 相对路径只在 examples/ 下成立，在 generals/ 下指向仓库外。`import type` 运行时被擦除，
+// 不影响加载；类型检查时用 rootDirs 把"仓库父目录"与仓库根视为同一虚拟根，让 generals/
+// 下的 `../../../types/…` / `../../../src/…` 解析回仓库内的同名文件。
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "rootDirs": ["..", "."]
+  },
+  "include": ["generals/**/*.ts", "examples/generals/**/*.ts", "types/generals-pack.d.ts"],
+  // 逐项豁免（注明原因，修好后移出）：
+  // - 界伊籍/机捷：issue #26 正在另一分支重写该技能，为避免与之冲突本分支不改它；
+  //   存量类型错误（选人来源缺 origin、手牌下标未判空）随 #26 合并后移出本豁免一并修。
+  "exclude": ["generals/界伊籍/机捷.skill.ts"]
+}

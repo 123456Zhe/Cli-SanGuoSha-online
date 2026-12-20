@@ -32,7 +32,7 @@ const SUITS = ["heart", "diamond", "club", "spade"] as const;
 
 /** 合成一张随机花色点数的牌（引擎无创牌接口，调用方直接置入手牌）。 */
 const synthesizeCard = (ctx: SkillModuleCtx, type: string): Card => {
-const suit = SUITS[ctx.randomIndex(SUITS.length)];
+const suit = SUITS[ctx.randomIndex(SUITS.length)]!;
 const color = suit === "heart" || suit === "diamond"? "red": "black";
 return {
 id: `qinzhen-${type}-${ctx.nextInteractionId()}`,
@@ -84,7 +84,7 @@ const pair = MILESTONES[count];
 if (!pair) {
 return;
 }
-const type = pair[ctx.randomIndex(pair.length)];
+const type = pair[ctx.randomIndex(pair.length)]!;
 const card = synthesizeCard(ctx, type);
 actor.hand.push(card);
 logs.push(

@@ -156,6 +156,7 @@ import {
   buildAnyDiscardSources as buildAnyDiscardSourcesImpl,
   takeEquipSlot as takeEquipSlotImpl,
   requestFlexibleDiscard as requestFlexibleDiscardImpl,
+  requestDiscardAnyCard as requestDiscardAnyCardImpl,
   buildUsableSources as buildUsableSourcesImpl,
   peekUsableCard as peekUsableCardImpl,
   removeUsableCardBySourceId as removeUsableCardBySourceIdImpl,
@@ -748,6 +749,15 @@ export class SanGuoGame {
 
   private async requestFlexibleDiscard(player: Player, reason: string, logs: string[]): Promise<number> {
     return requestFlexibleDiscardImpl(this as unknown as CardSourcesContext, player, reason, logs);
+  }
+
+  private async requestDiscardAnyCard(
+    player: Player,
+    reason: string,
+    logs: string[],
+    allowPass?: boolean,
+  ): Promise<Card | null> {
+    return requestDiscardAnyCardImpl(this as unknown as CardSourcesContext, player, reason, logs, allowPass);
   }
 
   private buildUsableSources(player: Player): Array<CardSource & { card: Card }> {

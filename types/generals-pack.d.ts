@@ -484,6 +484,16 @@ export type SkillModuleCtx = {
   requestDiscardSelection(player: Player, count: number, reason: string, providedSources?: CardSource[]): Promise<Card[]>;
   /** "弃置任意张牌"：逐张询问直到放弃，返回实际弃置张数（已入弃牌堆并结算失去装备）。 */
   requestFlexibleDiscard(player: Player, reason: string, logs: string[]): Promise<number>;
+  /** "弃置一张牌"的可选范围：手牌 + 木牛流马内存牌 + 装备区（装备来源 id 为 `equip:<槽位>`）。 */
+  buildAnyDiscardSources(player: Player): Array<CardSource & { card: Card }>;
+  /**
+   * 弃置一张牌（含装备区；官方文本为「弃置一张牌」时用它，而不是只含手牌/木牛的
+   * `requestDiscardSelection`）：选一张并**直接弃置**——入弃牌堆并发 `card_discarded`；
+   * 弃装备时清空槽位、木牛流马连带弃内存牌、结算失去装备（白银狮子回血/枭姬等）。
+   * `allowPass` 为 true 时客户端显示「放弃」；放弃或无牌可弃返回 null。
+   * 不写"某某弃置了 X"一行（调用方按技能口径写），结算附带日志写入 `logs`。
+   */
+  requestDiscardAnyCard(player: Player, reason: string, logs: string[], allowPass?: boolean): Promise<Card | null>;
   removeUsableCardBySourceId(player: Player, sourceId: string): Promise<Card | undefined>;
   removeHandCardAt(player: Player, index: number, logs?: string[]): Promise<Card | undefined>;
   /** 摸牌（从牌堆顶）。 */

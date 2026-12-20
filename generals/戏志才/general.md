@@ -13,7 +13,7 @@
 ## 实现说明
 
 - 天妒：触发技（可选发动），`judgment_resolved` 触发点（判定牌生效后，改判/鬼才之后；判定牌此时已在弃牌堆，按 id 从 `ctx.discardPile` 取走——张梁集军/落英同款取牌方式）。只响应自己的判定：`payload.actor` 为判定归属者，须其持有本技能才触发（默认过滤即满足，不用 `globalHook`）。可选发动用 optional-effect 询问（反间口径）。
-- 先辅：锁定技，`globalHook: true`（需观察辅佐对象的受伤/回血；钩子在 `ctx.players` 里用 `ctx.hasSkill` 定位持有者，再查模块级 WeakMap）。开局选人：`game_start`（建局发完初始手牌后、首回合开始前，每名玩家各发一次；持有者自己的 game_start 事件里）用 `choose-discard`（无 card 的匿名来源，sourceId 为玩家 id，`allowPass: false` 必须选一人）选一名其他角色；无决策处理器时引擎 autoDecision 默认取第一个来源（首名其他角色）。伤害跟随（`after_damage`）：辅佐对象受伤后，若其 hp > 0（存活）→ 持有者立即受到等量无来源伤害（`applyDamage(null, …)`，随后 `resolveDeaths` → `resolveWinner` → `advanceIfCurrentPlayerDead`）；若其 hp <= 0（进入濒死）→ 记一笔待结算，待其被桃救回（`heal` 触发点）时再转移——"若其存活"的存活判定以救回后为准；待结算记录在 `turn_start` 清理。回血跟随（`heal`）：辅佐对象回复体力后（`payload.amount` 为封顶后的实数），持有者回复等量体力（`healPlayer`，来源 null）。防重入：模块级 `transferring` 布尔 guard——转移伤害/回血期间新触发的先辅钩子直接返回，避免两名戏志才互为辅佐对象时无限连锁；实战武将唯一，只有一名持有者。
+- 先辅：锁定技，`globalHook: true`（需观察辅佐对象的受伤/回血；钩子在 `ctx.players` 里用 `ctx.hasSkill` 定位持有者，再查模块级 WeakMap）。开局选人：`game_start`（建局发完初始手牌后、首回合开始前，每名玩家各发一次；持有者自己的 game_start 事件里）用 `choose-discard`（无 card 的匿名来源，sourceId 为玩家 id，`allowPass: false` 必须选一人）选一名其他角色；无决策处理器时引擎 autoDecision 默认取第一个来源（首名其他角色）。伤害跟随（`after_damage`）：辅佐对象受伤后，若其 hp > 0（存活）→ 持有者立即受到等量无来源伤害（`applyDamage(null, …)`，随后 `resolveDeaths` → `resolveWinner` → `advanceIfCurrentPlayerDead`）；若其 hp <= 0（进入濒死）→ 记一笔待结算，待其被桃救回（`heal` 触发点）时再转移——"若其存活"的存活判定以救回后为准；待结算记录在 `turn_start` 清理；辅佐对象濒死期间再次受伤时待结算**累加**，救回后一次转移总量。回血跟随（`heal`）：辅佐对象回复体力后（`payload.amount` 为封顶后的实数），持有者回复等量体力（`healPlayer`，来源 null）。防重入：按持有者作用域的 `transferringHolders`（WeakSet），不是进程级全局开关——模块被同进程所有房间共享、转移期间 `await` 会让出执行，全局开关会静默吞掉其他房间或同局其他持有者的跟随。现在只有"正处于自身转移中的那名持有者"跳过新的跟随：两名戏志才互为辅佐对象时连锁每名持有者至多结算一层（A → B → 回到 A 时跳过），其他持有者/其他房间照常结算。
 
 ## 已知收窄
 

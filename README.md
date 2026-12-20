@@ -294,14 +294,17 @@ npm run webui
 
 ### CI（GitHub Actions）
 
-`.github/workflows/ci.yml` 在 push 到 `main` 和 PR 上跑两个 job，本地等价命令就是这两条：
+`.github/workflows/ci.yml` 在 push 到 `main` 和 PR 上并行跑四个 job，本地等价命令如下：
 
-```bash
-npm run lint:ci                                         # eslint（历史错误已冻结为基线）
-npm run generals:check -- --strict --selfplay=5          # 每个武将 5 局自对局不变量断言
-```
+| Job | 命令 | 拦什么 |
+| --- | --- | --- |
+| Lint | `npm run lint:ci` | `src/` 与 `generals/`（武将包）的 eslint 违规（历史错误已冻结为基线，新增违规失败；含 `no-floating-promises`） |
+| Typecheck + sync checks | `npm run typecheck` / `npm run rules:check` / `npm run examples:check` | `src/` 类型错误；`generals/` 与 `examples/generals/` 技能包类型错误（`tsconfig.generals.json`，验证包里的 `satisfies SkillModule`，payload 字段名写错等）；`rules.md` 武将章节与武将库漂移；`examples/generals/` 镜像与 `generals/` 漂移 |
+| Unit tests | `cd webui && npm ci && npm run build`，然后 `npm test` | `src/**/*.test.ts` 全部单测（WebUI 中继测试需要 `webui/dist`，所以先构建 WebUI） |
+| Self-play smoke test | `npm run generals:check -- --strict --selfplay=5` | 每个武将强制上场 5 局的不变量断言（`--strict` 警告也算失败） |
 
-- Lint 仓库里有一批历史遗留错误（见 `AGENTS.md`），用 ESLint 9 的 bulk suppressions 记在 `eslint-suppressions.json`：基线内不报错，**新增违规照样失败**。修掉历史错误后跑 `npx eslint src --ext .ts --prune-suppressions` 收缩基线。
+- Lint 仓库里有一批历史遗留错误（见 `AGENTS.md`），用 ESLint 9 的 bulk suppressions 记在 `eslint-suppressions.json`：基线内不报错，**新增违规照样失败**。修掉历史错误后跑 `npx eslint src generals --ext .ts --prune-suppressions` 收缩基线。
+- 武将包类型检查：`generals/<武将>/` 与镜像 `examples/generals/<武将>/` 逐字节相同，两边都写 `../../../types/generals-pack.js`（只在 examples/ 下是真实路径；`import type` 运行时擦除不影响加载），`tsconfig.generals.json` 用 `rootDirs` 让它在 generals/ 下也解析到仓库内的类型。逐项豁免（目前只有 `界伊籍/机捷`，见文件内注释）修好后从 `exclude` 与 `eslint.config.mjs` 的 `ignores` 移出。
 - 自对局冒烟用 `--strict`（警告也算失败）与 `--selfplay=5`（每个武将强制上场跑 5 局）。
 
 ## 11. 外部武将包

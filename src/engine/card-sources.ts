@@ -161,6 +161,64 @@ export async function requestFlexibleDiscard(
   return discarded;
 }
 
+/**
+ * "弃置一张牌"（苦肉等官方文本为「弃置一张牌」、可弃装备区的技能用）：从
+ * `buildAnyDiscardSources`（手牌 + 木牛流马内存牌 + 装备区）里选一张并**直接弃置**。
+ *
+ * - 手牌/木牛内存牌：`removeUsableCardBySourceId` 取走 → `discardCards` 入弃牌堆（发 `card_discarded`）。
+ * - 装备：`takeEquipSlot` 清空槽位 → `discardCards` 入弃牌堆 → 木牛流马连带弃置内存牌 →
+ *   `onLoseEquip`（发 `equip_lost`，结算白银狮子回血 / 枭姬等失去装备效果）。
+ * - `allowPass` 为 true 时请求带放弃选项（客户端渲染「放弃」按钮），放弃或无牌可弃返回 null。
+ *
+ * 返回弃置的那张牌（装备为按牌类重建的牌，与 `requestFlexibleDiscard` 同口径）；
+ * 不写"某某弃置了 X"这一行（由调用方按技能口径写），结算附带的日志（回血、木牛内牌等）写入 `logs`。
+ */
+export async function requestDiscardAnyCard(
+  ctx: CardSourcesContext,
+  player: Player,
+  reason: string,
+  logs: string[],
+  allowPass = false,
+): Promise<Card | null> {
+  const sources = ctx.buildAnyDiscardSources(player);
+  if (sources.length === 0) {
+    return null;
+  }
+  const decision = await ctx.decide({
+    kind: "choose-discard",
+    requestId: ctx.nextInteractionId(),
+    playerId: player.id,
+    reason,
+    sources,
+    count: 1,
+    allowPass,
+  });
+  if (decision.choice !== "card") {
+    return null;
+  }
+  const sourceId = decision.sourceId;
+  if (sourceId.startsWith("equip:")) {
+    const removed = ctx.takeEquipSlot(player, sourceId.slice("equip:".length));
+    if (removed === null) {
+      return null;
+    }
+    const card = createCardImpl(ctx as unknown as ResolveContext, removed, `discard-${ctx.turn}`);
+    await ctx.discardCards([card], player, "弃置", logs);
+    if (removed === CardType.WoodenOx) {
+      await discardWoodenOxStoredCardsImpl(ctx as unknown as ResolveContext, player, logs);
+    }
+    // 弃置装备同样属于"失去装备"，枭姬/白银狮子等技能应正常触发。
+    logs.push(...(await onLoseEquipImpl(ctx as unknown as ResolveContext, player, removed)));
+    return card;
+  }
+  const card = await ctx.removeUsableCardBySourceId(player, sourceId);
+  if (!card) {
+    return null;
+  }
+  await ctx.discardCards([card], player, "弃置", logs);
+  return card;
+}
+
 export function buildUsableSources(ctx: CardSourcesContext, player: Player): Array<CardSource & { card: Card }> {
   const sources: Array<CardSource & { card: Card }> = [];
   for (const card of player.hand) {

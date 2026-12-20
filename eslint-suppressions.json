@@ -1,4 +1,54 @@
 {
+  "generals/丁奉/奋迅.skill.ts": {
+    "@typescript-eslint/require-await": {
+      "count": 1
+    }
+  },
+  "generals/张星彩/甚贤.skill.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "generals/界吴国太/甘露.skill.ts": {
+    "@typescript-eslint/require-await": {
+      "count": 1
+    }
+  },
+  "generals/界周瑜/反间.skill.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "generals/界张嶷/矢志.skill.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "generals/界马谡/心战.skill.ts": {
+    "@typescript-eslint/require-await": {
+      "count": 1
+    }
+  },
+  "generals/界鲁肃/缔盟.skill.ts": {
+    "@typescript-eslint/require-await": {
+      "count": 1
+    }
+  },
+  "generals/诸葛恪/傲才.skill.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "generals/颜良文丑/双雄.skill.ts": {
+    "@typescript-eslint/require-await": {
+      "count": 2
+    }
+  },
+  "generals/魏杜预/倾势.skill.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
   "src/agent/hybrid-plan.test.ts": {
     "@typescript-eslint/require-await": {
       "count": 2

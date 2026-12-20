@@ -60,11 +60,11 @@ export default {
         return;
       }
       const drawn = ctx.drawTopCards(1);
-      if (drawn.length === 0) {
+      const top = drawn[0];
+      if (!top) {
         logs.push(`${actor.name} 发动涯角失败：牌堆已空`);
         return;
       }
-      const top = drawn[0];
       if (category(top.type) === category(used.type)) {
         actor.hand.push(top);
         logs.push(

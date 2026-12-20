@@ -12,7 +12,7 @@
 
 ## 实现说明
 
-- 苦肉：主动技，出牌阶段限一次（canUse 读 `skillCountsThisTurn` Map；play 内直接对 Map 计次 + `markSkillUsed`，反间口径）。弃牌用 `requestDiscardSelection`（手牌+木牛流马内牌，count 1，`allowPass: true`——放弃则不发动、不计次）→ `discardCards` 置入弃牌堆。失去体力走 `ctx.loseHp`（只扣体力发 `hp_lost`，不经过伤害钩子；诈降随之触发），随后 `resolveDeaths` → `resolveWinner` → `advanceIfCurrentPlayerDead`（1 体力时发动苦肉可能致死）。
+- 苦肉：主动技，出牌阶段限一次（canUse 读 `skillCountsThisTurn` Map；play 内直接对 Map 计次 + `markSkillUsed`，反间口径）。弃牌用 `requestDiscardAnyCard`（官方文本「弃置一张牌」含装备区：手牌 + 木牛流马内牌 + 装备区；`allowPass: true`，客户端显示「放弃」，放弃则不发动、不计次）；它直接弃置——入弃牌堆并发 `card_discarded`，弃装备时清空槽位、木牛流马连带弃内存牌、结算失去装备（白银狮子先回血，随后苦肉才失去体力）。`canUse` 同口径按 `buildAnyDiscardSources` 判断（手牌为空但装备区有牌也可发动）。失去体力走 `ctx.loseHp`（只扣体力发 `hp_lost`，不经过伤害钩子；诈降随之触发），随后 `resolveDeaths` → `resolveWinner` → `advanceIfCurrentPlayerDead`（1 体力时发动苦肉可能致死）。
 - 诈降：锁定技，`hp_lost` 触发点。`loseHp` 只扣体力发 `hp_lost`，不经过 `before_damage`/`after_damage`，故受到伤害不触发，只有失去体力才触发（FAQ）；actor 为失去体力的玩家，须其持有本技能才触发（默认过滤即满足，不用 `globalHook`）。每次 `hp_lost` 事件摸 3 张（与失去量无关）。出牌阶段内（`ctx.phase === "出牌阶段"` 且当前玩家为持有者）登记本回合杀加成（回合开始时引擎自动清空）：`extraUses: 1`（多使用一张杀；FAQ：额外杀可非红色）+ 红色杀 `ignoreDistanceIf` / `unrespondableIf`（只有红色杀享无距离/不可被响应）。
 
 ## 已知收窄

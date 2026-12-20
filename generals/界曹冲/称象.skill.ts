@@ -28,8 +28,9 @@ const subset: Card[] = [];
 let sum = 0;
 for (let i = 0; i < n; i += 1) {
 if (mask & (1 << i)) {
-subset.push(cards[i]);
-sum += cards[i].rank;
+const card = cards[i]!;
+subset.push(card);
+sum += card.rank;
 }
 }
 if (sum > 13) continue;

@@ -25,15 +25,15 @@ dp[0] = [];
 for (const card of hand) {
 if (card.rank > 13) continue;
 for (let sum = 13 - card.rank; sum >= 0; sum -= 1) {
-const prev = dp[sum];
+const prev = dp[sum] ?? null;
 if (prev === null) continue;
-const next = dp[sum + card.rank];
+const next = dp[sum + card.rank] ?? null;
 if (next === null || prev.length + 1 < next.length) {
 dp[sum + card.rank] = [...prev, card];
 }
 }
 }
-return dp[13];
+return dp[13] ?? null;
 }
 
 function fmt(c: Card): string {

@@ -25,7 +25,7 @@
 //
 // 注意：只 `import type`，类型信息运行时被完全擦除，故这个相对路径不影响实际加载。
 import type { SkillModule, SkillModuleCtx } from "../../../types/generals-pack.js";
-import type { Player } from "../../../types/generals-pack.js";
+import type { CardType, Player } from "../../../types/generals-pack.js";
 
 /** 装备区牌数（武器/防具/防御马/进攻马/宝物，非空即计 1）。 */
 const equipCount = (player: Player): number =>
@@ -43,7 +43,7 @@ const validTargets = (ctx: SkillModuleCtx, player: Player): Player[] =>
   );
 
 /** 按固定顺序取首个非空装备槽位名（目标无选择交互时用）。 */
-const firstEquipSlot = (player: Player): { slot: string; name: string } | undefined => {
+const firstEquipSlot = (player: Player): { slot: string; name: CardType } | undefined => {
   if (player.weapon !== null) return { slot: "weapon", name: player.weapon };
   if (player.armor !== null) return { slot: "armor", name: player.armor };
   if (player.defenseHorse !== null) return { slot: "defenseHorse", name: player.defenseHorse };

@@ -15,7 +15,7 @@
 // 故本包只实现"成为【杀】目标"的部分。
 //
 // 注意：只 `import type`，类型信息运行时被完全擦除，故这个相对路径不影响实际加载。
-import type { SkillModule, SkillModuleCtx} from "../../../types/generals-pack.js";
+import type { SkillModule } from "../../../types/generals-pack.js";
 
 export default {
 id: "戡难",

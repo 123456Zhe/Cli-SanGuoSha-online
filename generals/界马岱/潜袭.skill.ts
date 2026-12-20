@@ -16,7 +16,7 @@
 // - 注意判定牌进弃牌堆由引擎处理（`drawJudgmentCard` 内部负责）。
 //
 // 注意：只 `import type`，类型信息运行时被完全擦除，故这个相对路径不影响实际加载。
-import type { SkillModule, SkillModuleCtx} from "../../../types/generals-pack.js";
+import type { SkillModule } from "../../../types/generals-pack.js";
 
 /** 杀类牌（普杀/火杀/雷杀）。 */
 const SLASH_TYPES = new Set(["杀", "火杀", "雷杀"]);

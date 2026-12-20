@@ -438,6 +438,50 @@ export class GameServer {
     this.beginTurn();
   }
 
+  /**
+   * 手动续局（autoRestartAfterGameOver=false）的「全员确认」判定。
+   * `confirm_next`、真人断线（`disconnect()`）与重连（`handleReconnect()`）后都调用一次：
+   * - 只认当前在线真人：已断线者的确认在断线时已从 `confirmedNext` 移除，重连后须重新确认；
+   * - 在线真人全部确认，且在线人数达到真人座位数 → 开启下一局；
+   * - 在线真人全部确认，但有座位断线（在线人数 < 真人座位数）→ **不重开**，保留断线者的座位
+   *   与重连信息，广播「等待断线玩家重连」；断线者重连并确认后再开局。
+   *   （以前这里会照打「开启下一局」却在 `restartGame()` 里因人数不足回大厅、清掉断线者座位。）
+   * @param confirmer 刚点确认的玩家（只用于日志）；断线/重连触发时不传。
+   */
+  private evaluateConfirmNext(confirmer?: Peer): void {
+    if (this.options.autoRestartAfterGameOver || !this.started || !this.game.isGameOver() || this.restarting) {
+      return;
+    }
+    const humans = Array.from(this.peers.values());
+    const onlineIds = new Set(humans.map((p) => p.id));
+    for (const id of [...this.confirmedNext]) {
+      if (!onlineIds.has(id)) this.confirmedNext.delete(id);
+    }
+    const confirmedCount = humans.filter((p) => this.confirmedNext.has(p.id)).length;
+    const allConfirmed = humans.length > 0 && confirmedCount === humans.length;
+    if (!allConfirmed) {
+      if (confirmer) {
+        this.log(`${confirmer.name} 确认下一局（${confirmedCount}/${humans.length} 人已确认）`);
+        this.broadcastState();
+      }
+      return;
+    }
+    if (humans.length < this.humanSlots) {
+      const waitingNames = Array.from(this.disconnected.values());
+      const missing = waitingNames.length > 0 ? `：${waitingNames.join("、")}` : "";
+      this.log(
+        `在线真人已全部确认下一局（${confirmedCount}/${humans.length}），但仍有座位未在线（${humans.length}/${this.humanSlots}）${missing}，等待其重连并确认后开局`,
+      );
+      this.broadcastState();
+      return;
+    }
+    void this.requestRestart().then((ok) => {
+      if (ok) {
+        this.log(`所有真人玩家已确认，开启下一局`);
+      }
+    });
+  }
+
   private async checkAndHandleGameOver(): Promise<void> {
     if (!this.game.isGameOver() || this.restarting) return;
     this.restarting = true;
@@ -573,17 +617,9 @@ export class GameServer {
     } else if (message.type === "confirm_next") {
       // 结算画面：autoRestartAfterGameOver=false 时，需所有在线真人玩家都点「确认下一局」才开下一局。
       if (!this.options.autoRestartAfterGameOver) {
+        if (!this.game.isGameOver()) return;
         this.confirmedNext.add(peer.id);
-        const humans = Array.from(this.peers.values());
-        if (humans.length > 0 && humans.every((p) => this.confirmedNext.has(p.id))) {
-          void this.requestRestart().then((ok) => {
-            if (ok) {
-              this.log(`所有真人玩家已确认，开启下一局`);
-            }
-          });
-        } else {
-          this.log(`${peer.name} 确认下一局（${this.confirmedNext.size}/${humans.length} 人已确认）`);
-        }
+        this.evaluateConfirmNext(peer);
         return;
       }
       // 自动重开模式：保持原行为（首个确认即尝试重启）。
@@ -1534,6 +1570,9 @@ export class GameServer {
     const peer = this.peers.get(socket);
     if (!peer) return;
     this.peers.delete(socket);
+    // 手动续局：断线者的确认作废（重连后须重新确认）；放在下面各个早返回之前，
+    // 否则阵亡后退出的玩家会把确认留在集合里。
+    const hadConfirmed = this.confirmedNext.delete(peer.id);
     if (!this.started) {
       // 未开局就离开：座位并不存在，连带清掉调试参数指定的武将——否则该 id 之后被复用时
       // 会把上一个人点的将"继承"给新座位（并且这个武将名也该立刻释放给别人选）。
@@ -1549,6 +1588,7 @@ export class GameServer {
     if (player && !player.alive) {
       this.log(`${peer.name} 已阵亡退出`);
       console.log(`${peer.name} 阵亡退出，无需等待重连`);
+      if (hadConfirmed || this.game.isGameOver()) this.evaluateConfirmNext();
       return;
     }
     // 断线托管：座位立即交给 AI（LLM 或本地策略）代打，玩家可随时重连取回控制权，
@@ -1575,6 +1615,8 @@ export class GameServer {
       void this.driveAiTurn(peer.id);
     }
     this.broadcastState();
+    // 结算画面上有人断线：剩余在线真人可能已全部确认，需重新判定（否则房间卡死）。
+    this.evaluateConfirmNext();
   }
 
   private send(socket: Socket, message: ServerMessage): void {

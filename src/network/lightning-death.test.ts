@@ -92,6 +92,10 @@ void test("闪电在判定阶段劈死玩家：服务器不崩溃，对局继续
         currentPlayerIndex: number;
       };
       const current = g.players[g.currentPlayerIndex];
+      // rig 生效前把所有人血量抬高，避免随机出牌在 rig 之前就打死主公/他人导致提前终局（CI 偶发失败）
+      if (!rigged) {
+        for (const p of g.players) p.hp = Math.max(p.hp, 20);
+      }
       if (!rigged && current && current.role !== "主公") {
         rigged = true;
         victimId = current.id;

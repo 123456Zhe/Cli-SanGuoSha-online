@@ -12,8 +12,8 @@
 
 ## 实现说明
 
-- 傲才：`provide_response` 钩子。引擎在需要响应时先放好手牌等基础来源，再发此触发点，钩子可就地往 `payload.responseSources` push 额外来源（须带 `viaSkill`，牌堆顶来源用 `origin: "deck"`）。只响应基本牌：need 为 dodge（闪）/ slash（杀）/ peach（桃）时才补来源，negate（无懈可击）是锦囊牌不补。只在回合外：`ctx.currentPlayer.id !== 持有者 id` 时才补。张数：持有者有手牌看两张，无手牌看四张（`peekTopCards`，不取走；未被使用的牌留在牌堆顶）。观看的牌在日志里点名（涉猎同口径；本引擎日志全局可见，属已知限制）。
-- 黩武：主动技。目标为攻击范围内的其他存活角色（`getDistance <= getAttackRange`），且持有者可弃牌数（手牌+木牛流马内牌）不少于目标体力值 X——`getTargets` 按此过滤。弃牌用 `requestDiscardSelection`（count = X）→ `discardCards` 置入弃牌堆。伤害走 `ctx.applyDamage`（1 点，无属性），随后 `resolveDeaths()` → `resolveWinner()` → `advanceIfCurrentPlayerDead`（d.ts 约定）。"进入濒死且被救回"的判定：applyDamage 前记 `wasDying = target.hp <= 1`；resolveDeaths 后若 wasDying 且目标存活且 hp > 0，视为被救回 → 持有者 `ctx.loseHp` 1 点（不经过伤害钩子），并记本回合失效（模块级 WeakSet，`turn_start` 清理，奋迅同款清理方式）。若目标死亡或未进入濒死，不触发。
+- 傲才：`provide_response` 钩子。引擎在需要响应时先放好手牌等基础来源，再发此触发点，钩子可就地往 `payload.responseSources` push 额外来源（须带 `viaSkill`，牌堆顶来源用 `origin: "deck"`）。只响应基本牌：need 为 dodge（闪）/ slash（杀）/ peach（桃）时才补来源，negate（无懈可击）是锦囊牌不补。只在回合外：`ctx.currentPlayer.id !== 持有者 id` 时才补。张数：持有者有手牌看两张，无手牌看四张（`peekTopCards`，不取走；未被使用的牌留在牌堆顶）。日志（#28）：`provide_response` 钩子只补来源、不写日志（玩家尚未选择，提前点名牌堆顶等于白送信息）；`card_used` 钩子核对持有者实际使用/打出的正是傲才提供的牌堆顶牌时，才写「发动【傲才】，打出了牌堆顶的【X】」，只点名这一张。
+- 黩武：主动技。目标为攻击范围内的其他存活角色（`getDistance <= getAttackRange`），且持有者可弃牌数（手牌+木牛流马内牌）不少于目标体力值 X——`getTargets` 按此过滤。弃牌用 `requestDiscardSelection`（count = X）→ `discardCards` 置入弃牌堆。伤害走 `ctx.applyDamage`（1 点，无属性），随后 `resolveDeaths()` → `resolveWinner()` → `advanceIfCurrentPlayerDead`（d.ts 约定）。"进入濒死且被救回"的判定（#28，不再用结算前体力做代理）：applyDamage 之后目标仍存活且体力 ≤ 0 才算"因此进入濒死"（伤害被大雾等防止时不触发；增伤把体力 >1 的目标打进濒死时也能判出），登记待救回记录；"被救回"= 濒死结算中目标体力回到 > 0。濒死即时结算（单机）时在 `resolveDeaths()` 之后判；联机主机推迟濒死结算（`setDeferDyingResolution(true)`，技能内的 `resolveDeaths()` 是空操作）时由 `heal` 钩子（`globalHook: true`，只认把目标从体力 ≤ 0 拉回的那次回复）判。被救回 → 持有者 `ctx.loseHp` 1 点（不经过伤害钩子），并记本回合失效（模块级 WeakSet，`turn_start` 清理，奋迅同款清理方式）。若目标死亡或未进入濒死，不触发。
 
 ## 已知收窄
 

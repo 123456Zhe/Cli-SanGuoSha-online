@@ -11,7 +11,7 @@
 
 ## 实现说明
 
-- 流矢：主动技，不限次数（官方无"限一次"）。选牌用 `choose-discard`（手牌+木牛流马内牌里的红桃牌，`allowPass` 可放弃；放弃则不发动、不消耗）；选定后 `removeUsableCardBySourceId` 移出，再 `ctx.placeCardsOnTop` 置于牌堆顶。虚拟杀为合成【杀】（id `liushi:<红桃牌 id>`，红色红桃，点数与红桃牌相同），走 `ctx.useSlash` 完整结算；useSlash 本身不校验距离，故"无距离限制"天然满足；"不计入次数"靠事前登记 `addSlashBonus({uncountedIf})`（只匹配本次合成杀 id，不影响本回合其他杀的计数）。造成伤害按结算前后体力比较判定，命中后 `addHandLimitDelta(target, -1)` 并经包内共享状态（`流矢-state.ts`，群杜预武库-state.ts 同款做法）登记，供斩腕结算。
+- 流矢：主动技，不限次数（官方无"限一次"）。选牌用 `choose-discard`（手牌+木牛流马内牌里的红桃牌，`allowPass` 可放弃；放弃则不发动、不消耗）；选定后 `removeUsableCardBySourceId` 移出，再 `ctx.placeCardsOnTop` 置于牌堆顶。虚拟杀为合成【杀】（id `liushi:<红桃牌 id>`，红色红桃，点数与红桃牌相同），走 `ctx.useSlash` 完整结算；useSlash 本身不校验距离，故"无距离限制"天然满足；"不计入次数"靠事前登记 `addSlashBonus({uncountedIf})`（只匹配本次合成杀 id，不影响本回合其他杀的计数）。造成伤害以伤害事件判定（#24）：结算前登记本次合成杀 id 与目标，`after_damage` 钩子核对「来源为曹性、受伤者为该目标、伤害牌为本次合成杀」后记为已造成伤害（不再用结算前后体力差：目标 1 血被打进濒死再被桃救回时体力差为 0 会漏记），命中后 `addHandLimitDelta(target, -1)` 并经包内共享状态（`流矢-state.ts`，群杜预武库-state.ts 同款做法）登记，供斩腕结算。
 - 斩腕：锁定技，`globalHook: true`（事件 actor 是受影响的目标而非曹性本人）。`discard_phase_start` 清零并开计数 → `card_discarded`（reason 为"弃置"且正在计数）累计 → `discard_phase_end` 结算：弃牌数 > 0 时持有者摸等量牌，目标恢复因流矢累计减少的全部手牌上限（`addHandLimitDelta(+delta)`），并移除流矢效果；弃牌数为 0 时效果保留。持有者已阵亡时不摸牌，其余结算照常。
 
 ## 已知收窄

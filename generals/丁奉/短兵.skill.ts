@@ -32,12 +32,18 @@ export default {
       const source = payload.source;
       if (!source || !ctx.hasSkill(source, SKILL_ID)) return;
       if (!payload.targets) return;
-      // 候选追加目标：除攻击者与主目标外、与攻击者距离为 1 的存活角色。
+      // 候选追加目标：除攻击者与本次【杀】已有的全部目标外、与攻击者距离为 1 的存活角色（#25）。
+      // 引擎不变量：每个主目标单独发一次本触发点，payload.target 为该主目标，payload.targets
+      // 初始为空、只含同一事件里其他钩子（如寄篱）已 push 的追加目标——所以这里排除
+      // payload.target 与 payload.targets 全部成员。方天画戟多目标时其他主目标对钩子不可见，
+      // 由引擎 resolveSlash 按"同一张杀的全部主目标"剔除并去重，保证同一角色不会被重复结算。
+      const existing = new Set<string>(payload.targets.map((player) => player.id));
+      if (payload.target) existing.add(payload.target.id);
       const candidates = ctx.players.filter(
         (player) =>
           player.alive &&
           player.id !== source.id &&
-          player.id !== payload.target?.id &&
+          !existing.has(player.id) &&
           ctx.getDistance(source, player) === 1,
       );
       if (candidates.length === 0) return;

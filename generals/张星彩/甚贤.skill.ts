@@ -14,8 +14,12 @@ import type {
 //   ctx.hasSkill(player, SKILL_ID) 定位持有者（通常一名），逐个询问是否发动。
 // - onTrigger 为分触发点映射（钩子签名 `(ctx, payload, logs)`，日志须 `logs.push`——
 //   曹性斩腕初版曾把 onTrigger 写成单函数分发导致静默不触发，此处不再重蹈覆辙）。
-// - "每名其他角色的回合限一次"：模块级 WeakMap（持有者 → 本回合已触发过的弃牌者 id 集合），
-//   turn_start 清理（奋迅同款清理方式）；每弃牌者每回合最多触发一次。
+// - "每名其他角色的回合限一次"（#27）：限次窗口是**当前回合角色的回合**，与弃牌者是谁无关——
+//   模块级 WeakSet（本回合已发动过甚贤的持有者），turn_start 清理（奋迅同款清理方式）；
+//   同一回合内无论多少名角色弃基本牌，每名持有者最多摸一张。
+// - 只在其他角色的回合内触发：ctx.currentPlayer 为持有者本人时不触发（持有者自己回合内
+//   其他角色因弃置失去基本牌，如寒冰剑，不摸牌）。
+// - 询问后拒绝不消耗限次（可选发动，拒绝 = 未发动）。
 // - 只计 reason 为"弃置"的 card_discarded（判定入堆 reason 为"判定"，不计）；
 //   基本牌 = 杀/火杀/雷杀/闪/桃/酒（包内自定集合，引擎无现成的 isBasicCard）。
 // - 受益者为持有者本人（摸一张牌）；用 optional-effect 询问（反间口径）。
@@ -24,8 +28,8 @@ const SKILL_ID = "张星彩/甚贤";
 
 const BASIC_TYPES = new Set(["杀", "火杀", "雷杀", "闪", "桃", "酒"]);
 
-/** 持有者 → 本回合已因其触发过甚贤的弃牌者 id 集合（turn_start 清理）。 */
-const triggeredThisTurn = new WeakMap<object, Set<string>>();
+/** 本回合（当前回合角色的回合）已发动过甚贤的持有者（turn_start 清理）。 */
+const triggeredThisTurn = new WeakSet<object>();
 
 export default {
   id: "甚贤",
@@ -53,12 +57,14 @@ export default {
       if (!actor || !card) return;
       if (payload.reason !== "弃置") return;
       if (!BASIC_TYPES.has(card.type)) return;
+      const turnOwner = ctx.currentPlayer;
       for (const holder of ctx.players.filter(
         (candidate) => candidate.alive && ctx.hasSkill(candidate, SKILL_ID),
       )) {
         if (actor.id === holder.id) continue;
-        const triggered = triggeredThisTurn.get(holder);
-        if (triggered?.has(actor.id)) continue;
+        // 只在其他角色的回合内（#27）。
+        if (turnOwner.id === holder.id) continue;
+        if (triggeredThisTurn.has(holder)) continue;
         const choice = await ctx.decide({
           kind: "optional-effect",
           requestId: ctx.nextInteractionId(),
@@ -67,13 +73,8 @@ export default {
           reason: `【甚贤】：${actor.name} 因弃置失去了一张基本牌（${card.type}），是否摸一张牌？`,
         });
         if (choice.choice !== "effect" || !choice.enabled) continue;
-        const set = triggeredThisTurn.get(holder) ?? new Set<string>();
-        set.add(actor.id);
-        triggeredThisTurn.set(holder, set);
-        const names = [...set].map(
-          (id) => ctx.players.find((candidate) => candidate.id === id)?.name ?? id,
-        );
-        ctx.setPublicStatus(holder, SKILL_ID, `甚贤·本回合已触发：${names.join("、")}`);
+        triggeredThisTurn.add(holder);
+        ctx.setPublicStatus(holder, SKILL_ID, `甚贤·${turnOwner.name}的回合已发动`);
         ctx.drawCards(holder.id, 1);
         logs.push(`${holder.name} 发动【甚贤】：${actor.name} 因弃置失去基本牌，${holder.name} 摸一张牌`);
       }

@@ -11,7 +11,7 @@
 
 ## 实现说明
 
-- 机捷：主动技，出牌阶段限一次（`ctx.skillCountsThisTurn` + `ctx.markSkillUsed`，反间口径；成功交给后才计次）。不预设目标：先 `peekBottomCards(1)` 观看牌堆底，再 `drawBottomCards(1)` 取出，`player.hand.push` 后走 `ctx.giveCards` 中央入口交给接收者（发 `card_given`，急援才能收到）；接收者在 play 内用 `choose-discard`（无 card 的匿名来源，sourceId 为玩家 id）选择，贴合官方"先看牌、再决定交给谁"的顺序；接收者含自己（"任意角色"，与急援的"其他角色"不同）。牌堆空时发动失败、不计次。观看的牌在日志里点名（涉猎同口径；本引擎日志全局可见，属已知限制）。
+- 机捷：主动技，出牌阶段限一次（`ctx.skillCountsThisTurn` + `ctx.markSkillUsed`，反间口径；取出牌堆底的牌即计次，选人失败也不能再次发动）。不预设目标：先 `peekBottomCards(1)` 观看牌堆底，再 `drawBottomCards(1)` 取出（此时牌不进任何人手牌），选定合法接收者后才 `player.hand.push` 并走 `ctx.giveCards` 中央入口交给接收者（发 `card_given`，急援才能收到）；接收者在 play 内用 `choose-discard`（无 card 的匿名来源，sourceId 为玩家 id）选择，贴合官方"先看牌、再决定交给谁"的顺序；接收者含自己（"任意角色"，与急援的"其他角色"不同）。选人失败（非 card 应答，如超时/断线自动应答；或接收者在等待期间失效）时牌放回牌堆底，不能白拿（#26）。牌堆空时发动失败、不计次。观看的牌在日志里点名（涉猎同口径；本引擎日志全局可见，属已知限制）。
 - 急援：触发技（可选发动），`globalHook: true`（需观察他人濒死/他人受牌；钩子在 `ctx.players` 里用 `ctx.hasSkill` 定位持有者）。`onTrigger` 为分触发点映射（钩子签名 `(ctx, payload, logs)`，日志须 `logs.push`——曹性斩腕初版曾把 onTrigger 写成单函数分发导致静默不触发，此处不再重蹈覆辙）。dying clause：受益者为濒死者本人（含持有者自己）；濒死触发点在桃救援之前发，摸到的桃可参与后续救援。card_given clause：仅当给牌者为持有者且受牌者不是持有者本人时触发，受益者为受牌者；机捷给牌走 giveCards 中央入口，故机捷→急援联动成立；机捷交给自己时不触发本 clause。两 clause 均用 optional-effect 询问持有者（反间口径）。
 
 ## 已知收窄

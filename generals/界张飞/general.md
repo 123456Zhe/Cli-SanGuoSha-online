@@ -12,8 +12,8 @@
 ## 实现说明
 
 - 咆哮①：SkillModule 的 `rules` 声明 `slashLimitExempt: true`（静态规则，引擎 getSkillRules 合并；与诸葛连弩同口径）。
-- 咆哮②：`slash_dodged` 钩子（via 为 "dodge" 时）置 flag；`before_damage` 钩子在持有者造成伤害时伤害+1 并清 flag。flag 为模块级 WeakMap（持有者 → 是否待结算），`turn_start` 清理。"下一次造成的伤害"按官方文本为任意伤害（不限于杀伤害）；`before_damage` 不区分伤害来源牌类，持有者造成的下一次伤害即 +1。
-- 替身：`discard_phase_end`（持有者弃牌阶段结束时）记录持有者当前体力到模块级 WeakMap；`prepare_phase_start` 钩子询问是否发动（optional-effect，反间口径）；限定技用 WeakSet 记已用（本局不再发动）。回复用 `healPlayer`（来源 null），X 为实际回复量（返回值，已按体力上限封顶），然后摸 X 张牌；当前体力 >= 记录值时不回复、X = 0。
+- 咆哮②：`slash_dodged` 钩子（via 为 "dodge" 时）置 flag；`before_damage` 钩子在持有者造成伤害时伤害+1 并清 flag。flag 为模块级 WeakMap（持有者 → 置 flag 时的当前回合角色），只在置 flag 的那个回合内有效（"本回合"= 被抵消时所在的回合，含他人回合被借刀杀人强制出杀）；技能声明 `globalHook: true`，任何角色的 `turn_start` 都清掉所有持有者的 flag，`before_damage` 另校验当前回合角色一致。同一回合多次被抵消且中间未造成伤害时 +1 不叠加（官方文本未写叠加，口径未核实）。"下一次造成的伤害"按官方文本为任意伤害（不限于杀伤害）；`before_damage` 不区分伤害来源牌类，持有者造成的下一次伤害即 +1。
+- 替身：`discard_phase_end`（持有者弃牌阶段结束时）记录持有者当前体力到模块级 WeakMap；`prepare_phase_start` 钩子询问是否发动（optional-effect，反间口径）；限定技用 WeakSet 记已用（本局不再发动）。回复用 `healPlayer`（来源 null），X 为实际回复量（返回值，已按体力上限封顶），然后摸 X 张牌；当前体力 >= 记录值时不询问、不消耗限定技（零收益发动会白耗限定技），限定技保留到之后掉血的回合；日志按实际回复量与回复后的实际体力写。
 
 ## 已知收窄
 

@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { Card, CardType } from "./cards.js";
 import { loadGeneralPacks, resetGeneralPacks } from "./general-pack.js";
 import { GameAction, Player, SanGuoGame, TurnPhase } from "./game.js";
-import { resetPackSkills } from "./skill-module.js";
+import { registerPackSkill, resetPackSkills } from "./skill-module.js";
 
 /**
  * 武将包缺陷回归（#24 曹性流矢 / #25 丁奉奋迅·短兵 / #26 界伊籍机捷 / #27 张星彩甚贤 / #28 诸葛恪黩武·傲才）。
@@ -34,6 +34,26 @@ before(async () => {
     assert.ok(report.loaded.includes(name), `${name} 应被加载：${report.errors.map((e) => e.message).join(";")}`);
   }
 });
+
+/** 测试用伤害修正技能（模拟大雾防止伤害 / 增伤）：before_damage 时把伤害改为 `damage + delta`（下限 0）。 */
+const registerDamageModifier = (name: string, delta: number): string => {
+  const id = `测试/${name}`;
+  registerPackSkill({
+    id,
+    displayName: name,
+    kind: "triggered",
+    description: `测试：受到伤害时伤害 ${delta >= 0 ? "+" : ""}${delta}`,
+    generalName: "测试",
+    onTrigger: {
+      before_damage: (_ctx, payload) => {
+        if (payload.target?.skills.includes(id)) {
+          payload.damage = Math.max(0, (payload.damage ?? 0) + delta);
+        }
+      },
+    },
+  });
+  return id;
+};
 
 after(() => {
   resetGeneralPacks();
@@ -299,4 +319,109 @@ void test("#27 甚贤：询问后拒绝不消耗限次", async () => {
   answer = true;
   await emit(game, "card_discarded", { actor: c, card: card(CardType.Slash), reason: "弃置" });
   assert.equal(xingcai.hand.length, 1);
+});
+
+// ───────────────────────────── #28 诸葛恪「黩武」「傲才」 ─────────────────────────────
+
+const setupDuwu = async (targetHp: number, targetSkills: string[] = []) => {
+  const ctx = await setup(["诸葛恪", undefined]);
+  const [zhugeke, target] = ctx.players as [Player, Player];
+  zhugeke.hand = Array.from({ length: targetHp }, () => card(CardType.Wine, "club", 3));
+  target.hp = targetHp;
+  target.skills = targetSkills;
+  target.hand = [card(CardType.Peach, "heart", 3)];
+  return { ...ctx, zhugeke, target };
+};
+
+void test("#28 黩武：目标 1 血被打进濒死并被桃救回 → 反噬（已有行为保持）", async () => {
+  const { game, zhugeke, target } = await setupDuwu(1);
+  const action = skillAction(game, zhugeke.id, "诸葛恪/黩武");
+  assert.ok(action, "黩武应可发动");
+  const logs = await game.playAction(zhugeke.id, action, target.id);
+  assert.equal(target.hp, 1, logs.join("\n"));
+  assert.equal(zhugeke.hp, 3, `应失去 1 点体力：\n${logs.join("\n")}`);
+  assert.equal(skillAction(game, zhugeke.id, "诸葛恪/黩武"), undefined, "本回合黩武应失效");
+});
+
+void test("#28 黩武：目标 1 血但伤害被防止（大雾类）→ 未进濒死，不反噬", async () => {
+  const shield = registerDamageModifier("防伤", -1);
+  const { game, zhugeke, target } = await setupDuwu(1, [shield]);
+  const action = skillAction(game, zhugeke.id, "诸葛恪/黩武");
+  assert.ok(action);
+  const logs = await game.playAction(zhugeke.id, action, target.id);
+  assert.equal(target.hp, 1, logs.join("\n"));
+  assert.equal(zhugeke.hp, 4, `伤害被防止不应反噬：\n${logs.join("\n")}`);
+  assert.ok(!logs.some((line) => line.includes("进入濒死后被救回")), logs.join("\n"));
+});
+
+void test("#28 黩武：目标 2 血被增伤打进濒死并被救回 → 反噬", async () => {
+  const boost = registerDamageModifier("增伤", 1);
+  const { game, zhugeke, target } = await setupDuwu(2, [boost]);
+  const action = skillAction(game, zhugeke.id, "诸葛恪/黩武");
+  assert.ok(action);
+  const logs = await game.playAction(zhugeke.id, action, target.id);
+  assert.ok(target.alive && target.hp > 0, logs.join("\n"));
+  assert.equal(zhugeke.hp, 3, `应反噬：\n${logs.join("\n")}`);
+});
+
+void test("#28 黩武：联机推迟濒死结算时，救回发生在技能返回之后也能反噬", async () => {
+  const { game, zhugeke, target } = await setupDuwu(1);
+  game.setDeferDyingResolution(true);
+  const action = skillAction(game, zhugeke.id, "诸葛恪/黩武");
+  assert.ok(action);
+  const logs = await game.playAction(zhugeke.id, action, target.id);
+  assert.equal(target.hp, 0, "濒死尚未结算");
+  assert.equal(zhugeke.hp, 4, logs.join("\n"));
+  const later = await game.resolvePendingDeaths();
+  assert.equal(target.hp, 1, later.join("\n"));
+  assert.equal(zhugeke.hp, 3, `救回后应反噬：\n${later.join("\n")}`);
+  assert.ok(later.some((line) => line.includes("进入濒死后被救回")), later.join("\n"));
+});
+
+void test("#28 黩武：目标阵亡不反噬", async () => {
+  const { game, zhugeke, target } = await setupDuwu(1);
+  target.hand = [];
+  const action = skillAction(game, zhugeke.id, "诸葛恪/黩武");
+  assert.ok(action);
+  const logs = await game.playAction(zhugeke.id, action, target.id);
+  assert.equal(target.alive, false, logs.join("\n"));
+  assert.equal(zhugeke.hp, 4);
+});
+
+const requestResponse = (game: SanGuoGame, player: Player, kind: "dodge" | "slash", logs: string[]): Promise<boolean> =>
+  (game as unknown as {
+    requestCardResponse(p: Player, k: string, t: { cardName: string; actorId: string }, l: string[]): Promise<boolean>;
+  }).requestCardResponse(player, kind, { cardName: "南蛮入侵", actorId: "p0" }, logs);
+
+void test("#28 傲才：玩家放弃时不写日志、不点名牌堆顶；实际打出时只点名打出的那张", async () => {
+  const { game, runtime, players } = await setup([undefined, "诸葛恪"]);
+  const [, zhugeke] = players as [Player, Player];
+  runtime.currentPlayerIndex = 0; // 诸葛恪回合外
+  const topSlash = card(CardType.Slash, "spade", 8);
+  const topDodge = card(CardType.Dodge, "diamond", 2);
+  runtime.deck = [topDodge, topSlash, card(CardType.FireSlash, "heart", 4), card(CardType.Wine), card(CardType.Wine)];
+  let offeredSources: string[] = [];
+  let pick: "pass" | "deck" = "pass";
+  game.setDecisionHandler(zhugeke.id, (request) => {
+    if (request.kind !== "respond") return { choice: "pass" };
+    offeredSources = request.sources.map((source) => source.sourceId);
+    if (pick === "pass") return { choice: "pass" };
+    return { choice: "card", sourceId: `deck:${topSlash.id}` };
+  });
+
+  const passLogs: string[] = [];
+  const passed = await requestResponse(game, zhugeke, "slash", passLogs);
+  assert.equal(passed, false);
+  assert.ok(offeredSources.includes(`deck:${topSlash.id}`), "傲才应提供牌堆顶的杀作为来源");
+  assert.ok(!passLogs.some((line) => line.includes("傲才")), `放弃时不应写傲才日志：\n${passLogs.join("\n")}`);
+
+  pick = "deck";
+  const usedLogs: string[] = [];
+  const used = await requestResponse(game, zhugeke, "slash", usedLogs);
+  assert.equal(used, true, usedLogs.join("\n"));
+  const aocai = usedLogs.filter((line) => line.includes("傲才"));
+  assert.equal(aocai.length, 1, usedLogs.join("\n"));
+  assert.ok(aocai[0]!.includes("打出了牌堆顶的【杀】"), aocai[0]);
+  assert.ok(!aocai[0]!.includes("火杀"), "不应点名未使用的牌堆顶牌");
+  assert.ok(!runtime.deck.some((c) => c.id === topSlash.id), "打出的牌应从牌堆取走");
 });

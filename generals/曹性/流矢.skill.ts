@@ -20,8 +20,16 @@ import { liushiAffected, markLiushiHit } from "./流矢-state.js";
 //   走 ctx.useSlash 完整结算（含濒死/胜负/回合推进）。useSlash 本身不校验距离，
 //   故"无距离限制"天然满足；"不计入次数"靠事前登记 uncountedIf（只匹配本次合成杀 id，
 //   不影响本回合其他杀的计数）。
-// - 造成伤害的判定：比较目标结算前后的体力；若减少，ctx.addHandLimitDelta(target, -1)
-//   并经共享状态 markLiushiHit 登记，供斩腕结算（斩腕在另一文件，见 流矢-state.ts）。
+// - 造成伤害的判定：以伤害事件为准（#24）——结算前登记"待判定"记录（持有者 → 合成杀 id +
+//   目标 id），after_damage 钩子核对「来源为持有者、受伤者为该目标、伤害牌为本次合成杀」后
+//   记一笔；结算结束后若记到伤害，ctx.addHandLimitDelta(target, -1) 并经共享状态
+//   markLiushiHit 登记，供斩腕结算（斩腕在另一文件，见 流矢-state.ts）。
+//   不再用结算前后体力差推断：目标 1 血被打进濒死再被桃救回时体力差为 0，会漏记；
+//   结算中的回血/失去体力也会让体力差误报。
+
+/** 进行中的流矢结算（持有者 → 本次合成杀 id、目标 id、是否已对目标造成伤害）。 */
+type PendingLiushi = { slashId: string; targetId: string; damaged: boolean };
+const pendingLiushi = new WeakMap<object, PendingLiushi>();
 
 export default {
   id: "流矢",
@@ -79,13 +87,18 @@ export default {
     ctx.addSlashBonus(player, {
       uncountedIf: (card) => card?.id === syntheticId,
     });
-    const hpBefore = target.hp;
-    logs.push(
-      ...(await ctx.useSlash(player, target, {
-        card: { id: syntheticId, type: "杀", color: "red", suit: "heart", rank: heartCard.rank },
-      })),
-    );
-    if (target.hp < hpBefore) {
+    const pending: PendingLiushi = { slashId: syntheticId, targetId: target.id, damaged: false };
+    pendingLiushi.set(player, pending);
+    try {
+      logs.push(
+        ...(await ctx.useSlash(player, target, {
+          card: { id: syntheticId, type: "杀", color: "red", suit: "heart", rank: heartCard.rank },
+        })),
+      );
+    } finally {
+      if (pendingLiushi.get(player) === pending) pendingLiushi.delete(player);
+    }
+    if (pending.damaged && target.alive) {
       ctx.addHandLimitDelta(target, -1);
       markLiushiHit(player, target);
       // 登记公开状态并覆盖引擎派生的通用"手牌上限-N"（同 key），避免重复显示。
@@ -97,5 +110,18 @@ export default {
       logs.push(`${player.name} 的【流矢】造成伤害，${target.name} 的手牌上限-1`);
     }
     return logs;
+  },
+  onTrigger: {
+    // 来源（曹性）持有流矢，默认过滤即可触发，无需 globalHook。
+    after_damage: (_ctx: SkillModuleCtx, payload) => {
+      const source = payload.source;
+      const target = payload.target;
+      if (!source || !target) return;
+      const pending = pendingLiushi.get(source);
+      if (!pending || pending.targetId !== target.id) return;
+      if (payload.card?.id !== pending.slashId) return;
+      if ((payload.damage ?? 0) <= 0) return;
+      pending.damaged = true;
+    },
   },
 } satisfies SkillModule;

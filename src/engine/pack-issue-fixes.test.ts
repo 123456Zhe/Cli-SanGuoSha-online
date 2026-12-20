@@ -258,3 +258,45 @@ void test("#26 机捷：正常交给其他角色", async () => {
   assert.equal(yiji.hand.length, 0);
   assert.equal(runtime.deck.length, 1);
 });
+
+// ───────────────────────────── #27 张星彩「甚贤」 ─────────────────────────────
+
+void test("#27 甚贤：同一回合内多名角色因弃置失去基本牌，只能发动一次", async () => {
+  const { game, runtime, players } = await setup([undefined, "张星彩", undefined, undefined]);
+  const [turnOwner, xingcai, b, c] = players as [Player, Player, Player, Player];
+  runtime.currentPlayerIndex = 0;
+  game.setDecisionHandler(xingcai.id, () => ({ choice: "effect", enabled: true }));
+  await emit(game, "turn_start", { actor: turnOwner });
+  const first = await emit(game, "card_discarded", { actor: b, card: card(CardType.Slash), reason: "弃置" });
+  const second = await emit(game, "card_discarded", { actor: c, card: card(CardType.Dodge), reason: "弃置" });
+  assert.equal(xingcai.hand.length, 1, `同一回合只应摸一张：\n${[...first, ...second].join("\n")}`);
+  // 下一名其他角色的回合重新可用。
+  runtime.currentPlayerIndex = 2;
+  await emit(game, "turn_start", { actor: b });
+  await emit(game, "card_discarded", { actor: c, card: card(CardType.Peach), reason: "弃置" });
+  assert.equal(xingcai.hand.length, 2, "新的其他角色回合应可再次发动");
+});
+
+void test("#27 甚贤：持有者自己的回合内不触发", async () => {
+  const { game, runtime, players } = await setup([undefined, "张星彩", undefined, undefined]);
+  const [, xingcai, b] = players as [Player, Player, Player];
+  runtime.currentPlayerIndex = 1;
+  game.setDecisionHandler(xingcai.id, () => ({ choice: "effect", enabled: true }));
+  await emit(game, "turn_start", { actor: xingcai });
+  const logs = await emit(game, "card_discarded", { actor: b, card: card(CardType.Slash), reason: "弃置" });
+  assert.equal(xingcai.hand.length, 0, logs.join("\n"));
+});
+
+void test("#27 甚贤：询问后拒绝不消耗限次", async () => {
+  const { game, runtime, players } = await setup([undefined, "张星彩", undefined, undefined]);
+  const [turnOwner, xingcai, b, c] = players as [Player, Player, Player, Player];
+  runtime.currentPlayerIndex = 0;
+  let answer = false;
+  game.setDecisionHandler(xingcai.id, () => ({ choice: "effect", enabled: answer }));
+  await emit(game, "turn_start", { actor: turnOwner });
+  await emit(game, "card_discarded", { actor: b, card: card(CardType.Slash), reason: "弃置" });
+  assert.equal(xingcai.hand.length, 0);
+  answer = true;
+  await emit(game, "card_discarded", { actor: c, card: card(CardType.Slash), reason: "弃置" });
+  assert.equal(xingcai.hand.length, 1);
+});

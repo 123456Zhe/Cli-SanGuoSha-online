@@ -206,3 +206,55 @@ void test("#25 引擎：同一张杀的其他主目标（方天画戟）被钩�
   assert.ok(!logs.some((line) => line.includes(`追加目标 ${sibling.name}`) && line.startsWith(`${dingfeng.name} 的杀`)), logs.join("\n"));
   assert.equal(primary.hp, 3, "主目标照常受到伤害");
 });
+
+// ───────────────────────────── #26 界伊籍「机捷」 ─────────────────────────────
+
+void test("#26 机捷：选人非 card 应答时牌放回牌堆底、不进手牌，且本回合不能再次发动", async () => {
+  const { game, runtime, players } = await setup(["界伊籍", undefined]);
+  const [yiji] = players as [Player, Player];
+  const bottomCard = card(CardType.Peach, "heart", 6);
+  runtime.deck = [card(CardType.Wine, "club", 2), bottomCard];
+  game.setDecisionHandler(yiji.id, () => ({ choice: "pass" }));
+  const action = skillAction(game, yiji.id, "界伊籍/机捷");
+  assert.ok(action, "机捷应可发动");
+  const logs = await game.playAction(yiji.id, action);
+  assert.equal(yiji.hand.length, 0, `选人失败时牌不应留在手牌：\n${logs.join("\n")}`);
+  assert.equal(runtime.deck[runtime.deck.length - 1]?.id, bottomCard.id, "牌应放回牌堆底");
+  assert.equal(runtime.deck.length, 2);
+  assert.ok(logs.some((line) => line.includes("牌放回牌堆底")), logs.join("\n"));
+  assert.equal(skillAction(game, yiji.id, "界伊籍/机捷"), undefined, "本回合不应再次发动");
+});
+
+void test("#26 机捷：接收者在等待期间失效时牌放回牌堆底", async () => {
+  const { game, runtime, players } = await setup(["界伊籍", undefined]);
+  const [yiji, other] = players as [Player, Player];
+  const bottomCard = card(CardType.Peach, "heart", 6);
+  runtime.deck = [card(CardType.Wine, "club", 2), bottomCard];
+  game.setDecisionHandler(yiji.id, () => {
+    other.alive = false; // 等待选人期间目标失效
+    return { choice: "card", sourceId: other.id };
+  });
+  const action = skillAction(game, yiji.id, "界伊籍/机捷");
+  assert.ok(action);
+  const logs = await game.playAction(yiji.id, action);
+  assert.equal(yiji.hand.length, 0, logs.join("\n"));
+  assert.equal(other.hand.length, 0);
+  assert.equal(runtime.deck[runtime.deck.length - 1]?.id, bottomCard.id);
+  assert.equal(skillAction(game, yiji.id, "界伊籍/机捷"), undefined);
+});
+
+void test("#26 机捷：正常交给其他角色", async () => {
+  const { game, runtime, players } = await setup(["界伊籍", undefined]);
+  const [yiji, other] = players as [Player, Player];
+  const bottomCard = card(CardType.Peach, "heart", 6);
+  runtime.deck = [card(CardType.Wine, "club", 2), bottomCard];
+  game.setDecisionHandler(yiji.id, (request) =>
+    request.kind === "optional-effect" ? { choice: "effect", enabled: false } : { choice: "card", sourceId: other.id },
+  );
+  const action = skillAction(game, yiji.id, "界伊籍/机捷");
+  assert.ok(action);
+  await game.playAction(yiji.id, action);
+  assert.deepEqual(other.hand.map((c) => c.id), [bottomCard.id]);
+  assert.equal(yiji.hand.length, 0);
+  assert.equal(runtime.deck.length, 1);
+});

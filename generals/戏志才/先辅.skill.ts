@@ -24,10 +24,16 @@ import type {
 //   advanceIfCurrentPlayerDead）；若其 hp <= 0（进入濒死）→ 记一笔待结算，
 //   待其被桃救回（heal 触发点）时再转移——"若其存活"的存活判定以救回后为准。
 //   待结算记录在 turn_start 清理（过期作废；已阵亡的目标不会再回血，记录无害）。
+//   辅佐对象濒死期间再次受伤：待结算**累加**（damage += 新伤害），救回后一次转移总量，
+//   不会只剩最后一笔。
 // - 回血跟随（heal）：辅佐对象回复体力后（payload.amount 为封顶后的实数），
 //   持有者回复等量体力（healPlayer，来源 null）。
-// - 防重入：模块级 transferring 布尔 guard——转移伤害/回血期间新触发的先辅钩子
-//   直接返回，避免两名戏志才互为辅佐对象时无限连锁；实战武将唯一，只有一名持有者。
+// - 防重入：按**持有者**作用域的 WeakSet（`transferringHolders`），不是进程级全局开关。
+//   模块在同一进程内被所有房间共享，且转移期间 `await applyDamage/healPlayer` 会让出执行
+//   （濒死求桃等交互等待）——全局开关会把其他房间、或同局其他持有者的正常跟随静默吞掉。
+//   现在只有"正处于自身转移中的那名持有者"会跳过新的跟随：两名戏志才互为辅佐对象时，
+//   连锁每名持有者至多结算一层（A 转移 → B 跟随 A → 再轮到 A 时 A 仍在转移中，跳过），
+//   从而终止；其他持有者 / 其他房间照常结算。
 
 const SKILL_ID = "戏志才/先辅";
 
@@ -35,8 +41,8 @@ const SKILL_ID = "戏志才/先辅";
 const chosenTarget = new WeakMap<object, string>();
 /** 持有者 → 待结算的伤害转移（辅佐对象濒死未决时登记，救回后结算）。 */
 const pendingTransfer = new WeakMap<object, { targetId: string; damage: number }>();
-/** 转移进行中（防两名戏志才互为辅佐对象时无限连锁）。 */
-let transferring = false;
+/** 正在结算自身转移的持有者（按持有者作用域防重入；跨房间、跨持有者互不影响）。 */
+const transferringHolders = new WeakSet<object>();
 
 const holdersWithSkill = (ctx: SkillModuleCtx): Player[] =>
   ctx.players.filter((candidate) => candidate.alive && ctx.hasSkill(candidate, SKILL_ID));
@@ -48,8 +54,8 @@ const transferDamage = async (
   damage: number,
   logs: string[],
 ): Promise<void> => {
-  if (transferring || !holder.alive || damage <= 0) return;
-  transferring = true;
+  if (transferringHolders.has(holder) || !holder.alive || damage <= 0) return;
+  transferringHolders.add(holder);
   try {
     await ctx.applyDamage(null, holder, damage, "先辅", logs);
     logs.push(`${holder.name} 的【先辅】：${target.name} 受到 ${damage} 点伤害，${holder.name} 受到等量的无来源伤害`);
@@ -57,7 +63,7 @@ const transferDamage = async (
     logs.push(...ctx.resolveWinner());
     await ctx.advanceIfCurrentPlayerDead(logs);
   } finally {
-    transferring = false;
+    transferringHolders.delete(holder);
   }
 };
 
@@ -68,13 +74,13 @@ const transferHeal = async (
   amount: number,
   logs: string[],
 ): Promise<void> => {
-  if (transferring || !holder.alive || amount <= 0) return;
-  transferring = true;
+  if (transferringHolders.has(holder) || !holder.alive || amount <= 0) return;
+  transferringHolders.add(holder);
   try {
     await ctx.healPlayer(holder, amount, null, "先辅", logs);
     logs.push(`${holder.name} 的【先辅】：${target.name} 回复了 ${amount} 点体力，${holder.name} 回复等量的体力`);
   } finally {
-    transferring = false;
+    transferringHolders.delete(holder);
   }
 };
 
@@ -101,8 +107,10 @@ export default {
         requestId: ctx.nextInteractionId(),
         playerId: actor.id,
         reason: "【先辅】：游戏开始时选择一名其他角色作为辅佐对象",
+        // 匿名来源（无 card）：origin 仅为满足 CardSource 类型，选人请求不读它。
         sources: others.map((candidate) => ({
           sourceId: candidate.id,
+          origin: "hand" as const,
           label: candidate.name,
         })),
         count: 1,
@@ -119,26 +127,30 @@ export default {
       logs.push(`${actor.name} 的【先辅】：选择 ${chosen.name} 作为辅佐对象`);
     },
     after_damage: async (ctx: SkillModuleCtx, payload, logs: string[]) => {
-      if (transferring) return;
       const target = payload.target;
       const damage = payload.damage;
       if (!target || damage === undefined || damage <= 0) return;
       for (const holder of holdersWithSkill(ctx)) {
         if (chosenTarget.get(holder) !== target.id) continue;
+        // 该持有者正处于自身转移中（互为辅佐对象的连锁回到了它）：本层不再结算，防无限连锁。
+        if (transferringHolders.has(holder)) continue;
         if (target.hp > 0) {
           await transferDamage(ctx, holder, target, damage, logs);
         } else {
-          pendingTransfer.set(holder, { targetId: target.id, damage });
-          ctx.setPublicStatus(holder, `${SKILL_ID}:pending`, `先辅·待转移${damage}点伤害`);
+          // 濒死期间可能再次受伤：累加，救回后一次转移总量。
+          const previous = pendingTransfer.get(holder);
+          const total = (previous && previous.targetId === target.id ? previous.damage : 0) + damage;
+          pendingTransfer.set(holder, { targetId: target.id, damage: total });
+          ctx.setPublicStatus(holder, `${SKILL_ID}:pending`, `先辅·待转移${total}点伤害`);
         }
       }
     },
     heal: async (ctx: SkillModuleCtx, payload, logs: string[]) => {
-      if (transferring) return;
       const actor = payload.actor;
       const amount = payload.amount;
       if (!actor) return;
       for (const holder of holdersWithSkill(ctx)) {
+        if (transferringHolders.has(holder)) continue;
         // 先结算待定的伤害转移（辅佐对象濒死后被救回）。
         const pending = pendingTransfer.get(holder);
         if (pending && pending.targetId === actor.id && actor.hp > 0) {

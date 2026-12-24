@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "name": "朱桓",
+  "kingdom": "吴",
+  "gender": "男",
+  "maxHp": 4,
+  "skills": [
+    "诱敌"
+  ],
+  "description": "中洲拒天人，偃旗息鼓，诱敌深入。"
+}

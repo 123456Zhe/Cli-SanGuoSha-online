@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "name": "潘凤",
+  "kingdom": "群",
+  "gender": "男",
+  "maxHp": 4,
+  "skills": [
+    "狂斧"
+  ],
+  "description": "联军上将，嗜血狂斧，可斩华雄。"
+}

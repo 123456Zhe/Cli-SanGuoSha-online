@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "name": "沙摩柯",
+  "kingdom": "蜀",
+  "gender": "男",
+  "maxHp": 4,
+  "skills": [
+    "蒺藜"
+  ],
+  "description": "五溪蛮夷，铁蒺藜骨朵，威震五谿。"
+}

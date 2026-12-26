@@ -2,6 +2,7 @@ import { CardType } from "../engine/cards.js";
 import { isArmorCard, isAttackHorseCard, isDefenseHorseCard, isSlashCard, isTreasureCard, isWeaponCard } from "../engine/card-utils.js";
 import { CardSource, GameAction, GameSnapshot, InteractionDecision, InteractionRequest, PlayerRole, SanGuoGame } from "../engine/game.js";
 import { resolveSkillDescriptor } from "../engine/skill-registry.js";
+import { SkillName } from "../engine/types.js";
 import { FREE_BENEFIT_EFFECTS, HARMFUL_TRICKS } from "./system-one.js";
 import { buildMatchGeneralsText } from "./match-context.js";
 import { RoundPromptContext } from "./prompt.js";
@@ -564,7 +565,12 @@ export class LocalAiEngine {
       const targetEval = action.requiresTarget
         ? this.pickTargetForAction(snapshot, selfRole, action.targets, allyTarget ? "skill-ally" : "skill")
         : { score: 0, targetId: undefined, roleGuess: "", cardPrediction: { slash: 0, dodge: 0, negate: 0 } };
-      const hpUrgency = self.hp <= 2 ? 2.5 : 0.5;
+      // 苦肉类技能以失去体力为代价：残血时发动等于自杀（AI 主公曾在第 1 回合连发苦肉把自己送走）。
+      const selfHpCost = action.skill === SkillName.KuRou || String(action.skill).endsWith("/苦肉");
+      if (selfHpCost && self.hp <= 1) {
+        return { score: -10, insight: `残血不发动${skillName}` };
+      }
+      const hpUrgency = selfHpCost ? 0 : self.hp <= 2 ? 2.5 : 0.5;
       const skillScore = 4 + hpUrgency + targetEval.score;
       const skillInsight = targetEval.targetId
         ? `技能${skillName}${allyTarget ? "支援" : "压制"} ${targetEval.roleGuess}，目标牌预判 杀${targetEval.cardPrediction.slash.toFixed(2)} 闪${targetEval.cardPrediction.dodge.toFixed(2)} 无懈${targetEval.cardPrediction.negate.toFixed(2)}`

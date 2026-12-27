@@ -36,9 +36,11 @@ const SKILL_ID = "诸葛恪/黩武";
 const disabledThisTurn = new WeakSet<object>();
 /**
  * 因黩武进入濒死、尚未结算完的目标 → 持有者（被救回时反噬，见上方说明）。
- * 普通 Map（需在 turn_start 整体清空，防止"未经 heal 被救回"等路径留下的陈旧记录跨回合误触发）。
+ * WeakMap 按目标对象作用域：目标对象跨房间唯一，多房间同进程互不干扰（#37）。
+ * turn_start 只清本局 ctx.players 的记录，防止"未经 heal 被救回"等路径留下的
+ * 陈旧记录跨回合误触发，同时不抹掉其他房间尚未结算的待反噬记录。
  */
-const pendingRescue = new Map<Player, Player>();
+const pendingRescue = new WeakMap<Player, Player>();
 
 /** 反噬：持有者失去 1 点体力、本回合黩武失效（调用方负责此后结算濒死/胜负）。 */
 const backlash = async (
@@ -116,7 +118,8 @@ export default {
   triggers: ["turn_start", "heal"],
   onTrigger: {
     turn_start: (ctx: SkillModuleCtx, payload) => {
-      pendingRescue.clear();
+      // 只清本局玩家的待反噬记录（#37）：其他房间的记录不能被本局 turn_start 抹掉。
+      for (const candidate of ctx.players) pendingRescue.delete(candidate);
       const actor = payload.actor;
       if (!actor || !ctx.hasSkill(actor, SKILL_ID)) return;
       disabledThisTurn.delete(actor);

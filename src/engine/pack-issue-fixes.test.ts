@@ -6,7 +6,7 @@ import { GameAction, Player, SanGuoGame, TurnPhase } from "./game.js";
 import { registerPackSkill, resetPackSkills } from "./skill-module.js";
 
 /**
- * 武将包缺陷回归（#24 曹性流矢 / #25 丁奉奋迅·短兵 / #26 界伊籍机捷 / #27 张星彩甚贤 / #28 诸葛恪黩武·傲才）。
+ * 武将包缺陷回归（#24 曹性流矢 / #25 丁奉奋迅·短兵 / #26 界伊籍机捷 / #27 张星彩甚贤 / #28 诸葛恪黩武·傲才 / #37 黩武多房间隔离）。
  * 一律走真实 loader（`generals/`）+ 真实建局 + 真实 `playAction` / 触发点，不绕开注册表。
  */
 
@@ -424,4 +424,22 @@ void test("#28 傲才：玩家放弃时不写日志、不点名牌堆顶；实�
   assert.ok(aocai[0]!.includes("打出了牌堆顶的【杀】"), aocai[0]);
   assert.ok(!aocai[0]!.includes("火杀"), "不应点名未使用的牌堆顶牌");
   assert.ok(!runtime.deck.some((c) => c.id === topSlash.id), "打出的牌应从牌堆取走");
+});
+void test("#37 黩武：另一房间的 turn_start 不抹掉本局待反噬记录", async () => {
+  // A 房间：联机推迟濒死结算，目标进入濒死后登记 pendingRescue 等求桃。
+  const roomA = await setupDuwu(1);
+  roomA.game.setDeferDyingResolution(true);
+  const action = skillAction(roomA.game, roomA.zhugeke.id, "诸葛恪/黩武");
+  assert.ok(action);
+  await roomA.game.playAction(roomA.zhugeke.id, action, roomA.target.id);
+  assert.equal(roomA.target.hp, 0, "A 房间目标濒死尚未结算");
+  assert.equal(roomA.zhugeke.hp, 4);
+  // B 房间（同进程另一局）任意角色回合开始：不应清掉 A 的待反噬记录。
+  const roomB = await setup(["诸葛恪", undefined]);
+  await emit(roomB.game, "turn_start", { actor: roomB.players[0] });
+  // A 目标被救回 → 反噬照常发生。
+  const later = await roomA.game.resolvePendingDeaths();
+  assert.equal(roomA.target.hp, 1, later.join("\n"));
+  assert.equal(roomA.zhugeke.hp, 3, `B 房间 turn_start 后 A 仍应反噬：\n${later.join("\n")}`);
+  assert.ok(later.some((line) => line.includes("进入濒死后被救回")), later.join("\n"));
 });

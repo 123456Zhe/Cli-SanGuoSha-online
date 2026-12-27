@@ -66,8 +66,10 @@ export default {
       requestId: ctx.nextInteractionId(),
       playerId: player.id,
       reason: "【机捷】：选择一名角色，将牌堆底的这张牌交给其",
+      // 匿名来源（无 card）：origin 仅为满足 CardSource 类型，选人请求不读它（先辅同款）。
       sources: recipients.map((candidate) => ({
         sourceId: candidate.id,
+        origin: "hand" as const,
         label: candidate.name,
       })),
       count: 1,

@@ -19,9 +19,5 @@
     "exactOptionalPropertyTypes": true,
     "rootDirs": ["..", "."]
   },
-  "include": ["generals/**/*.ts", "examples/generals/**/*.ts", "types/generals-pack.d.ts"],
-  // 逐项豁免（注明原因，修好后移出）：
-  // - 界伊籍/机捷：issue #26 正在另一分支重写该技能，为避免与之冲突本分支不改它；
-  //   存量类型错误（选人来源缺 origin、手牌下标未判空）随 #26 合并后移出本豁免一并修。
-  "exclude": ["generals/界伊籍/机捷.skill.ts"]
+  "include": ["generals/**/*.ts", "examples/generals/**/*.ts", "types/generals-pack.d.ts"]
 }

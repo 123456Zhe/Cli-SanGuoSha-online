@@ -7,9 +7,6 @@ const rules = {
 };
 
 export default [
-  // 逐项豁免（修好后移出）：界伊籍/机捷 由 issue #26 在另一分支重写，同步排除在
-  // tsconfig.generals.json 之外，这里也先不 lint（否则没有类型信息会解析失败）。
-  { ignores: ["generals/界伊籍/机捷.skill.ts"] },
   {
     files: ["src/**/*.ts"],
     languageOptions: {

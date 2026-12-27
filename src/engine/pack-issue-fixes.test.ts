@@ -425,6 +425,7 @@ void test("#28 傲才：玩家放弃时不写日志、不点名牌堆顶；实�
   assert.ok(!aocai[0]!.includes("火杀"), "不应点名未使用的牌堆顶牌");
   assert.ok(!runtime.deck.some((c) => c.id === topSlash.id), "打出的牌应从牌堆取走");
 });
+
 void test("#37 黩武：另一房间的 turn_start 不抹掉本局待反噬记录", async () => {
   // A 房间：联机推迟濒死结算，目标进入濒死后登记 pendingRescue 等求桃。
   const roomA = await setupDuwu(1);

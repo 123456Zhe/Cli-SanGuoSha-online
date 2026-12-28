@@ -361,6 +361,8 @@ export function createSkillHooks(ctx: SkillHooksContext): Record<SkillTrigger, S
     slash_additional_targets: [],
     // Phase 12：阵亡后（目前没有内置技能占用，全部留给外部武将包，如神关羽武魂）。
     death: [],
+    // Phase 13：摸牌阶段结束（目前没有内置技能占用，全部留给外部武将包，如七星）。
+    draw_phase_end: [],
   };
   // 外部武将包技能：每个触发点在内置钩子之后追加（仅指本钩子表内的内置钩子）。
   // 注意：Phase 6 拦截点里，`judgment`（drawJudgmentCard）与 `equip_lost`（onLoseEquip）

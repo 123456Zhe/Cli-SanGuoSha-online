@@ -307,6 +307,9 @@ export const SKILL_TRIGGERS = [
   // `actor` 为阵亡者，`source` 为击杀者（无来源/自杀时为 null）；钩子可在此结算
   // 死亡时效果，如神关羽武魂。钩子内让其他角色掉到 0 体力时，外层重扫会继续结算。
   "death",
+  // Phase 13：摸牌阶段结束时（摸牌结算后、出牌阶段之前；摸牌阶段被跳过时也发，
+  // 翻面跳过整个回合时不发；actor 为回合角色，如神诸葛亮七星换星）。
+  "draw_phase_end",
 ] as const;
 
 export type SkillTrigger = (typeof SKILL_TRIGGERS)[number];
@@ -326,6 +329,8 @@ export type SkillEventPayload = {
   targets?: Player[];
   drawCount?: number;
   damage?: number;
+  /** Phase 13：before_damage/after_damage 的伤害属性（fire 火焰/thunder 雷电/null 普通），如狂风/大雾。 */
+  damageKind?: "fire" | "thunder" | null;
   reason?: string;
   /**
    * 造成本次伤害的牌（如杀/决斗/锦囊），供奸雄等技能获取；`card_used`/`hand_card_lost` 里也复用此字段。

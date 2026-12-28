@@ -120,7 +120,7 @@ export type ResponseKind = "dodge" | "slash" | "negate" | "peach";
 export type CardOrigin = "hand" | "treasure" | "equip" | "deck";
 
 /**
- * 触发点与拦截点（共 27 个）。**单一真相**是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`，
+ * 触发点与拦截点（共 28 个）。**单一真相**是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`，
  * loader 只接受这里的字符串，写错会被静默丢弃（`npm run generals:check` 会报出来）。
  *
  * - 事件类：`prepare_phase_start` / `turn_start` / `before_draw` / `before_damage` / `after_damage` /
@@ -135,7 +135,8 @@ export type CardOrigin = "hand" | "treasure" | "equip" | "deck";
  *   `game_start`（对局开始时，每名玩家各发一次）/
  *   `hp_lost`（失去体力时，与"受到伤害"不同）/
  *   `pindian_resolved`（拼点结算后，拼点牌已交给赢家）/
- *   `death`（角色阵亡后、击杀奖惩之前；`actor` 为阵亡者，`source` 为击杀者或 null）
+ *   `death`（角色阵亡后、击杀奖惩之前；`actor` 为阵亡者，`source` 为击杀者或 null）/
+ *   `draw_phase_end`（摸牌阶段结束时，摸牌结算后、出牌阶段之前；摸牌阶段被跳过时也发）
  * - 拦截类：`judgment` / `slash_targeted` / `hand_card_lost` / `equip_lost` /
  *   `card_used` / `peach_save` / `discard_phase_start` / `end_phase_start` / `provide_response` /
  *   `slash_additional_targets`（【杀】目标已定、结算之前；钩子可往 `targets` 里追加目标）
@@ -167,7 +168,8 @@ export type SkillTrigger =
   | "game_start"
   | "hp_lost"
   | "pindian_resolved"
-  | "death";
+  | "death"
+  | "draw_phase_end";
 
 export type SkillKind = "active" | "triggered" | "conversion" | "passive" | "lord";
 
@@ -296,6 +298,8 @@ export type SkillEventPayload = {
   /** `before_draw`：可改写摸牌数。 */
   drawCount?: number;
   damage?: number;
+  /** Phase 13：`before_damage`/`after_damage` 的伤害属性（fire/thunder/null 普通），如狂风/大雾。 */
+  damageKind?: DamageKind | null;
   /**
    * `card_used`：`"使用"` 或 `"打出"`；`card_discarded`：`"弃置"` 或 `"判定"`；
    * 其他触发点含义另见文档。

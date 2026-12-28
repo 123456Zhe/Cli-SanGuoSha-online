@@ -64,7 +64,8 @@
           "game_start",
           "hp_lost",
           "pindian_resolved",
-          "death"
+          "death",
+          "draw_phase_end"
         ]
       },
       "description": "触发点/拦截点。写在这里的钩子只有代码技能能实现；声明式技能只表达「会在这个时机生效」供 AI 阅读。未知触发点会被 loader 静默丢弃。"

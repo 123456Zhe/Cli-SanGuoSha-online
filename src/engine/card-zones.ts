@@ -421,6 +421,7 @@ export async function applyDamage(
     source,
     target,
     damage: amount,
+    damageKind: damageKind ?? attributeDamageKind(damageCard?.type),
     reason,
     ...(damageCard ? { card: damageCard } : {}),
   };

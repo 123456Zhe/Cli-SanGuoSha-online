@@ -87,7 +87,7 @@ type SkillModule = {
 | `prepare_phase_start` | 事件 | 回合开始（判定阶段之前，官方回合流程的第一阶段） | — |
 | `turn_start` | 事件 | 回合开始 | — |
 | `before_draw` | 事件 | 摸牌阶段开始前 | `drawCount` |
-| `before_damage` | 事件 | 造成伤害前 | — |
+| `before_damage` | 事件 | 造成伤害前 | `damage`（改写伤害值）；只读 `damageKind`（Phase 13：`fire`/`thunder`/`null` 普通，如狂风/大雾） |
 | `after_damage` | 事件 | 造成伤害后 | — |
 | `judgment` | 拦截 | 判定牌已翻开并进入弃牌堆后、内置鬼才之前 | `judgmentCard`（换成别的牌 = 改判；替换牌须由钩子自己从原区域移除，引擎负责把它置入弃牌堆并记日志） |
 | `slash_targeted` | 拦截 | 杀已确定目标、目标尚未响应时 | `canceled = true` 取消本次杀；`requireDodgeCount` 改写本次杀需闪张数（配 `requireDodgeCountLabel` 说明原因，如短兵令距离 1 的目标需 2 张闪） |
@@ -111,6 +111,7 @@ type SkillModule = {
 | `hp_lost` | 事件 | 失去体力时（`actor` 为失去者，`amount` 为失去量；与"受到伤害"不同，如苦肉/绝情） | — |
 | `pindian_resolved` | 事件 | 拼点结算后（拼点牌已交给赢家；`actor` 为拼点发起者，`target` 为另一方，`winner` 为赢家，`initiatorCard` / `targetCard` 为双方亮出的拼点牌） | —（钩子可按 id 从赢家手牌取走拼点牌，如太史慈酣战） |
 | `death` | 事件 | Phase 12：角色阵亡后（濒死救援失败之后、击杀奖惩之前；`actor` 为阵亡者，`source` 为击杀者或 null） | —（钩子可结算死亡时效果，如神关羽武魂；钩子内让其他角色掉到 0 体力时外层重扫继续结算） |
+| `draw_phase_end` | 事件 | Phase 13：摸牌阶段结束时（摸牌结算后、出牌阶段之前；摸牌阶段被跳过时也发，翻面跳过回合不发；`actor` 为回合角色） | —（如神诸葛亮【七星】换星） |
 
 `provide_response` 让"手上没有闪但技能能变出闪"也能询问玩家。钩子 push 的来源形如：
 

@@ -104,6 +104,8 @@ export async function startTurn(ctx: TurnFlowContext): Promise<string[]> {
     const drawn = ctx.drawCards(player.id, drawPayload.drawCount ?? drawCountPerTurn);
     logs.push(`${player.name} 摸了 ${drawn} 张牌`);
   }
+  // Phase 13：摸牌阶段结束触发点（跳过摸牌阶段时也发；翻面跳过回合在上面已返回，不发）。
+  await ctx.emitSkillTrigger("draw_phase_end", { actor: player }, logs);
   ctx.phase = TurnPhase.Play;
   // 克己口径：官方是"出牌阶段内未使用/打出过杀"。杀只能在出牌阶段使用/打出，
   // 在此重置后，这两个 flag 即精确等于"本出牌阶段"的使用记录。

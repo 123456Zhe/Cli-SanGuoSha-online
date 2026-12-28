@@ -111,6 +111,8 @@ export type SkillUseContext = {
     options?: { kind?: SlashKind; card?: Card; fromSerpent?: boolean },
   ): Promise<string[]>;
   resolveDeaths(): Promise<string[]>;
+  /** Phase 12：直接死亡（不进濒死、不求桃；发 death 触发点并结算击杀奖惩）。 */
+  killPlayer(player: Player, source: Player | null, logs: string[]): Promise<void>;
   resolveWinner(): string[];
   advanceIfCurrentPlayerDead(logs: string[]): Promise<void>;
 };

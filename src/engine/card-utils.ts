@@ -118,7 +118,9 @@ export function hasRemovableCard(player: Player): boolean {
     player.armor !== null ||
     player.defenseHorse !== null ||
     player.attackHorse !== null ||
-    player.treasure !== null
+    player.treasure !== null ||
+    // Phase 12：判定区延时锦囊也算可拆/顺/获得的牌。
+    (player.delayedTricks?.length ?? 0) > 0
   );
 }
 

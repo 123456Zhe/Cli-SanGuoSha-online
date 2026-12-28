@@ -918,7 +918,12 @@ export function resolveDeaths(ctx: ResolveContext): Promise<string[]> {
           player.alive = false;
           player.delayedTricks = [];
           logs.push(`${player.name} 阵亡，身份：${player.role}`);
-          logs.push(...(await resolveKillReward(ctx, player)));
+          // Phase 12：阵亡触发点（击杀奖惩之前；source 为击杀者，无来源时为 null）。
+          // 钩子可能让其他角色掉到 0 体力，外层重扫会继续结算他们的濒死/阵亡。
+          const killerId = ctx.takeDamageSource(player.id);
+          const killer = killerId ? ctx.players.find((item) => item.id === killerId) ?? null : null;
+          await ctx.emitSkillTrigger("death", { actor: player, source: killer, reason: "阵亡" }, logs);
+          logs.push(...(await resolveKillReward(ctx, player, killerId)));
         }
       }
       if (!ctx.players.some((p) => p.alive && p.hp <= 0)) {
@@ -930,6 +935,28 @@ export function resolveDeaths(ctx: ResolveContext): Promise<string[]> {
 }
 
 /**
+ * Phase 12：直接死亡（不进濒死、不求桃），如神关羽武魂判定失败。
+ * 置 hp=0/alive=false、发 `death` 触发点、结算击杀奖惩（source 为击杀者，可为 null）。
+ * 胜负判定与阵亡者回合推进仍由调用方在外层做（同 applyDamage 的约定）。
+ */
+export async function killPlayer(
+  ctx: ResolveContext,
+  player: Player,
+  source: Player | null,
+  logs: string[],
+): Promise<void> {
+  if (!player.alive) {
+    return;
+  }
+  player.hp = Math.min(player.hp, 0);
+  player.alive = false;
+  player.delayedTricks = [];
+  logs.push(`${player.name} 阵亡，身份：${player.role}`);
+  await ctx.emitSkillTrigger("death", { actor: player, source, reason: "直接死亡" }, logs);
+  logs.push(...(await resolveKillReward(ctx, player, source?.id ?? null)));
+}
+
+/**
  * 击杀奖惩（身份局标准，见 rules.md §8）：
  * - 击杀反贼：击杀者摸 3 张牌（任何身份击杀都生效）；
  * - 主公杀死忠臣：主公弃置所有手牌与装备区牌（含木牛流马内存的牌）；
@@ -937,8 +964,12 @@ export function resolveDeaths(ctx: ResolveContext): Promise<string[]> {
  *
  * 已知简化：主公受罚弃置装备时不触发枭姬/白银狮子等"失去装备"技能，只做弃置。
  */
-export async function resolveKillReward(ctx: ResolveContext, victim: Player): Promise<string[]> {
-  const killerId = ctx.takeDamageSource(victim.id);
+export async function resolveKillReward(
+  ctx: ResolveContext,
+  victim: Player,
+  knownKillerId?: string | null,
+): Promise<string[]> {
+  const killerId = knownKillerId !== undefined ? knownKillerId : ctx.takeDamageSource(victim.id);
   if (killerId === null) {
     return [];
   }
@@ -1149,6 +1180,8 @@ export function computeDistanceBetween(players: Player[], attacker: Player, targ
   if (target.defenseHorse !== null) {
     distance += 1;
   }
+  // Phase 12：目标侧距离修正（飞影：其他角色计算与持有者的距离 +N）。
+  distance += getSkillRules(target).incomingDistanceDelta;
   return Math.max(1, distance);
 }
 
@@ -1401,6 +1434,10 @@ export function removeRandomCardFromPlayer(
   if (player.treasure !== null) {
     options.push("treasure");
   }
+  // Phase 12：判定区延时锦囊也可被拆/顺/归心等随机选走（官方口径含判定区）。
+  for (let i = 0; i < player.delayedTricks.length; i += 1) {
+    options.push(`delayed:${i}`);
+  }
   if (options.length === 0) {
     return Promise.resolve([]);
   }
@@ -1520,6 +1557,22 @@ export function removeSelectedCardFromPlayer(
         logs.push(`${player.name} 的装备 ${removed} 被弃置`);
       }
       return [...logs, ...(await onLoseEquip(ctx, player, removed))];
+    }
+    if (selectedCardId.startsWith("delayed:")) {
+      const index = Number(selectedCardId.slice("delayed:".length));
+      const trick = player.delayedTricks[index];
+      if (!trick) {
+        return [];
+      }
+      player.delayedTricks.splice(index, 1);
+      const card = trick.card ?? createCard(ctx, trick.cardType, `loot-delayed-${ctx.turn}`);
+      if (mode === "获得" && receiver) {
+        receiver.hand.push(card);
+        return [`${receiver.name} 获得了 ${player.name} 判定区的 ${card.type}`];
+      }
+      const discardLogs: string[] = [];
+      await ctx.discardCards([card], player, "弃置", discardLogs);
+      return [`${player.name} 判定区的 ${card.type} 被弃置`, ...discardLogs];
     }
     if (selectedCardId !== "treasure") {
       return [];

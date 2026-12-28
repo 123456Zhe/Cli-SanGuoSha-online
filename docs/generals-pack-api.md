@@ -110,6 +110,7 @@ type SkillModule = {
 | `game_start` | 事件 | 对局开始时（发完初始手牌、第一回合开始之前；每名玩家各发一次，`actor` 为该玩家） | — |
 | `hp_lost` | 事件 | 失去体力时（`actor` 为失去者，`amount` 为失去量；与"受到伤害"不同，如苦肉/绝情） | — |
 | `pindian_resolved` | 事件 | 拼点结算后（拼点牌已交给赢家；`actor` 为拼点发起者，`target` 为另一方，`winner` 为赢家，`initiatorCard` / `targetCard` 为双方亮出的拼点牌） | —（钩子可按 id 从赢家手牌取走拼点牌，如太史慈酣战） |
+| `death` | 事件 | Phase 12：角色阵亡后（濒死救援失败之后、击杀奖惩之前；`actor` 为阵亡者，`source` 为击杀者或 null） | —（钩子可结算死亡时效果，如神关羽武魂；钩子内让其他角色掉到 0 体力时外层重扫继续结算） |
 
 `provide_response` 让"手上没有闪但技能能变出闪"也能询问玩家。钩子 push 的来源形如：
 
@@ -246,6 +247,7 @@ handLimit: (player) => Math.max(0, player.maxHp - player.hp),
 | 字段 | 类型 | 语义 | 合并 | 内置使用者 |
 |---|---|---|---|---|
 | `distanceDelta` | number | 计算与他人距离时 -N | 求和 | 马术 |
+| `incomingDistanceDelta` | number | Phase 12：其他角色计算与持有者的距离时 +N | 求和 | 飞影（神曹操包） |
 | `trickDistanceExempt` | boolean | 使用受距离限制的锦囊无距离限制 | OR | 奇才 |
 | `slashLimitExempt` | boolean | 出牌阶段使用杀无次数限制 | OR | 咆哮 |
 | `responseMultiplier` | number | 需 N 张闪/杀响应 | 取最大（默认 1） | 无双 |
@@ -271,6 +273,8 @@ handLimit: (player) => Math.max(0, player.maxHp - player.hp),
 
 代码技能只能用 `ctx`（`SkillModuleCtx = SkillUseContext & SkillHooksContext`，见 `skills.ts`、`skill-hooks.ts`）暴露的能力，禁止直接碰牌堆/手牌数组（只读遍历除外）。常用能力：
 
+- Phase 12：`ctx.killPlayer(player, source, logs)` 直接死亡（不进濒死、不求桃，发 `death` 并结算击杀奖惩，如神关羽武魂）；胜负/回合推进仍由调用方外层结算。
+- Phase 12：代码技能可用 `distanceDelta(player)` 纯函数做运行时距离修正（与 `rules.distanceDelta` 求和，正数 = 距离 -N，如邓艾屯田按田数）；`rules.incomingDistanceDelta` 是目标侧距离 +N（飞影）。`removeRandomCardFromPlayer` / `hasRemovableCard` 的可拆/顺/获得范围含判定区延时锦囊。
 - 摸牌/看牌：`drawCard` / `drawCards` / `drawTopCards` / `placeCardsOnTop` / `placeCardsOnBottom`。
 - 牌堆底（Phase 11）：`peekBottomCards`（只看不取）/ `drawBottomCards`（取牌）；牌堆顶只看：`peekTopCards`（不取走，傲才"观看牌堆顶"用）。
 - 势力/距离（Phase 11）：`getKingdom(player)` / `countKingdoms()`（存活势力数）/ `getDistance(attacker, target)` / `getAttackRange(player)` / `canReachForSlash(attacker, target, card?)`（可带本次杀牌，供条件型加成判断）。

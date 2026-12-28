@@ -63,7 +63,8 @@
           "card_given",
           "game_start",
           "hp_lost",
-          "pindian_resolved"
+          "pindian_resolved",
+          "death"
         ]
       },
       "description": "触发点/拦截点。写在这里的钩子只有代码技能能实现；声明式技能只表达「会在这个时机生效」供 AI 阅读。未知触发点会被 loader 静默丢弃。"
@@ -98,7 +99,11 @@
       "properties": {
         "distanceDelta": {
           "type": "number",
-          "description": "计算与其他角色的距离时 -N（求和）。"
+          "description": "计算与其他角色的距离时 -N（求和）。运行时变量请用代码技能的 distanceDelta(player)。"
+        },
+        "incomingDistanceDelta": {
+          "type": "number",
+          "description": "其他角色计算与持有者的距离时 +N（求和；飞影）。"
         },
         "trickDistanceExempt": {
           "type": "boolean",

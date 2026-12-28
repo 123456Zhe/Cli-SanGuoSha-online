@@ -55,12 +55,13 @@ export const KNOWN_SKILL_KEYS = [
   "getTargets",
   "play",
   "handLimit",
+  "distanceDelta",
   "onTrigger",
   "canUseConversion",
   "onConversionUsed",
 ];
 /** 只对代码技能有意义的字段（`.skill.json` 里出现 = 无效声明）。 */
-export const CODE_ONLY_SKILL_KEYS = ["canUse", "getTargets", "play", "handLimit", "onTrigger", "canUseConversion", "onConversionUsed", "globalHook"];
+export const CODE_ONLY_SKILL_KEYS = ["canUse", "getTargets", "play", "handLimit", "distanceDelta", "onTrigger", "canUseConversion", "onConversionUsed", "globalHook"];
 
 /** 出牌阶段真正能被引擎枚举为可玩动作的转换目标牌类（其余只能靠 `asResponse` 当响应打出）。 */
 // 出牌阶段能主动使用的转换目标 = 白名单去掉只能响应的闪/无懈可击（与引擎 CONVERTIBLE_CARD_TYPES 同源，避免漂移）。

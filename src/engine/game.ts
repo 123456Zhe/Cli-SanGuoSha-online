@@ -32,6 +32,7 @@ import {
   resolveArrowRain as resolveArrowRainImpl,
   resolveBarbarian as resolveBarbarianImpl,
   resolveCollateral as resolveCollateralImpl,
+  killPlayer as killPlayerImpl,
   resolveDeaths as resolveDeathsImpl,
   resolveDelayedJudgments as resolveDelayedJudgmentsImpl,
   resolveDelayedTrick as resolveDelayedTrickImpl,
@@ -1439,6 +1440,11 @@ export class SanGuoGame {
 
   private resolveDeaths(): Promise<string[]> {
     return resolveDeathsImpl(this as unknown as ResolveContext);
+  }
+
+  /** Phase 12：外部代码技能的直接死亡入口（不进濒死、不求桃），如神关羽武魂。 */
+  async killPlayer(player: Player, source: Player | null, logs: string[]): Promise<void> {
+    return killPlayerImpl(this as unknown as ResolveContext, player, source, logs);
   }
 
   private damageCreditMap(): Map<string, string | null> {

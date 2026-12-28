@@ -79,6 +79,7 @@ const validateRules = (raw: unknown, label: string): SkillRules => {
   for (const [key, value] of Object.entries(obj)) {
     switch (key) {
       case "distanceDelta":
+      case "incomingDistanceDelta":
       case "responseMultiplier":
       case "drawPhaseDelta":
       case "damageDelta":
@@ -327,6 +328,10 @@ const parseCodeSkill = (mod: unknown, fallbackId: string, namespacedId: string):
       : {}),
     ...(typeof obj.play === "function" ? { play: obj.play as NonNullable<SkillModule["play"]> } : {}),
     ...(typeof obj.handLimit === "function" ? { handLimit: obj.handLimit as NonNullable<SkillModule["handLimit"]> } : {}),
+    // Phase 12：运行时距离修正（邓艾屯田）；漏抄会让动态距离在真实加载路径上静默失效。
+    ...(typeof obj.distanceDelta === "function"
+      ? { distanceDelta: obj.distanceDelta as NonNullable<SkillModule["distanceDelta"]> }
+      : {}),
     ...(typeof obj.onTrigger === "object" && obj.onTrigger !== null ? { onTrigger: obj.onTrigger } : {}),
     // 注意：parse 重建对象时必须逐字段复制——2026-11-12 漏抄这三项，致 Phase 8 三个接口
     // （矢志门控/灭吴扣费/武库与挽危的 globalHook）在真实加载路径上全部静默失效，

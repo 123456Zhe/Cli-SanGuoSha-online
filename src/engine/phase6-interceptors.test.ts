@@ -569,7 +569,10 @@ void test("SKILL_TRIGGERS 覆盖 4 个基础触发点 + 7 个 Phase 6 拦截点 
   for (const trigger of ["play_phase_end", "discard_phase_end", "heal", "judgment_resolved", "slash_dodged", "slash_additional_targets", "card_given", "game_start", "hp_lost", "pindian_resolved"]) {
     assert.ok((SKILL_TRIGGERS as readonly string[]).includes(trigger), `SKILL_TRIGGERS 应包含 Phase 11 触发点 ${trigger}`);
   }
-  assert.equal(SKILL_TRIGGERS.length, 26);
+  for (const trigger of ["death"]) {
+    assert.ok((SKILL_TRIGGERS as readonly string[]).includes(trigger), `SKILL_TRIGGERS 应包含 Phase 12 触发点 ${trigger}`);
+  }
+  assert.equal(SKILL_TRIGGERS.length, 27);
 });
 
 void test("Phase 9 dying：钩子在桃救援之前发出，可直接回血救人（无桃也存活）", async () => {

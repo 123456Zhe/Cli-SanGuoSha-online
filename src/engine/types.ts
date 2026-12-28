@@ -303,6 +303,10 @@ export const SKILL_TRIGGERS = [
   // Phase 11：拼点结算后（拼点牌已交给赢家；`actor` 为拼点发起者，`target` 为另一方，
   // `winner` 为赢家，`initiatorCard`/`targetCard` 为双方亮出的拼点牌，如太史慈酣战）。
   "pindian_resolved",
+  // Phase 12：角色阵亡后（濒死救援失败、`alive=false` 之后、击杀奖惩之前发出；
+  // `actor` 为阵亡者，`source` 为击杀者（无来源/自杀时为 null）；钩子可在此结算
+  // 死亡时效果，如神关羽武魂。钩子内让其他角色掉到 0 体力时，外层重扫会继续结算。
+  "death",
 ] as const;
 
 export type SkillTrigger = (typeof SKILL_TRIGGERS)[number];

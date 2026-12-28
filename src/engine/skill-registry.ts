@@ -26,6 +26,11 @@ export type TargetImmunityCard = "slash" | "duel" | "snatch" | "indulgence" | "s
 export type SkillRules = {
   /** 计算与其他角色的距离时 -N（求和）。下限仍由距离计算函数兜底。 */
   distanceDelta?: number;
+  /**
+   * Phase 12：其他角色计算与持有者的距离时 +N（求和；飞影）。
+   * 与 `distanceDelta` 方向相反：那个减的是持有者算别人的距离，这个加的是别人算持有者的距离。
+   */
+  incomingDistanceDelta?: number;
   /** 使用受距离限制的锦囊（顺手牵羊/兵粮寸断）无距离限制（OR）。 */
   trickDistanceExempt?: boolean;
   /** 出牌阶段使用杀无次数限制（OR）。 */
@@ -60,6 +65,7 @@ export type SkillRules = {
  */
 export const SKILL_RULE_KEY_KINDS = {
   distanceDelta: "number",
+  incomingDistanceDelta: "number",
   trickDistanceExempt: "boolean",
   slashLimitExempt: "boolean",
   responseMultiplier: "number",
@@ -139,6 +145,13 @@ export type SkillDescriptor = {
    * 由 `skill-rules.ts` 的 `getHandLimit` 消费；必须**纯**（不能读全局状态），否则 UI 与引擎会算出不同结果。
    */
   handLimit?: (player: Player) => number;
+  /**
+   * Phase 12：距离修正的**运行时**版本：纯函数，只读传入的 `player`，返回值与
+   * `rules.distanceDelta` 求和（正数 = 计算与其他角色的距离 -N）。
+   * 用于"距离-X（X 为运行时变量，如邓艾的田数）"这类静态数值表达不了的技能；
+   * 由 `skill-rules.ts` 的 `getSkillRules` 消费。状态真相在包内时须同步登记公开状态。
+   */
+  distanceDelta?: (player: Player) => number;
   /**
    * 当牌转换（Phase 7）：把满足 `from` 的牌当作 `to` 使用或打出。**一个技能可以声明多条**
    * （龙魂就是 4 条：红桃→桃、方块→火杀、梅花→闪、黑桃→无懈可击）。

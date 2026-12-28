@@ -42,6 +42,11 @@ export type SkillModule = {
    * 用于"手牌上限 +X"里 X 是运行时变量（如已损失体力值）的场景——静态数值请用 `rules.handLimitDelta`。
    */
   handLimit?: (player: Player) => number;
+  /**
+   * Phase 12：运行时距离修正（纯函数，只读 player；正数 = 计算与其他角色的距离 -N），
+   * 与 `rules.distanceDelta` 求和。用于邓艾屯田这类 X 为运行时变量的技能。
+   */
+  distanceDelta?: (player: Player) => number;
   /** 当牌转换（Phase 7）：把满足 `from` 的牌当作 `to` 使用或打出；一个技能可声明多条（龙魂 4 条）。 */
   conversions?: SkillConversion[];
   /**

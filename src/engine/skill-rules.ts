@@ -13,6 +13,8 @@ import type { Player, PublicStatus, SkillId, SlashBonus } from "./types.js";
 export type ResolvedSkillRules = {
   /** 距离 -N（求和）。 */
   distanceDelta: number;
+  /** Phase 12：其他角色计算与该玩家的距离时 +N（求和；飞影）。 */
+  incomingDistanceDelta: number;
   /** 使用受距离限制的锦囊无距离限制（OR）。 */
   trickDistanceExempt: boolean;
   /** 出牌阶段杀无次数限制（OR）。 */
@@ -38,6 +40,7 @@ const rulesOf = (id: SkillId) => resolveSkillDescriptor(id).rules;
 export function getSkillRules(player: Player): ResolvedSkillRules {
   const resolved: ResolvedSkillRules = {
     distanceDelta: 0,
+    incomingDistanceDelta: 0,
     trickDistanceExempt: false,
     slashLimitExempt: false,
     responseMultiplier: 1,
@@ -47,9 +50,17 @@ export function getSkillRules(player: Player): ResolvedSkillRules {
     handLimitDelta: 0,
   };
   for (const skillId of new Set(player.skills)) {
+    // Phase 12：代码技能的运行时距离修正（邓艾屯田的田数），与静态 rules 求和。
+    const dynamicDistance = resolveSkillDescriptor(skillId).distanceDelta?.(player);
+    if (typeof dynamicDistance === "number" && Number.isFinite(dynamicDistance)) {
+      resolved.distanceDelta += dynamicDistance;
+    }
     const rules = rulesOf(skillId);
     if (!rules) {
       continue;
+    }
+    if (typeof rules.incomingDistanceDelta === "number") {
+      resolved.incomingDistanceDelta += rules.incomingDistanceDelta;
     }
     if (typeof rules.distanceDelta === "number") {
       resolved.distanceDelta += rules.distanceDelta;

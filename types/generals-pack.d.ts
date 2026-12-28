@@ -120,7 +120,7 @@ export type ResponseKind = "dodge" | "slash" | "negate" | "peach";
 export type CardOrigin = "hand" | "treasure" | "equip" | "deck";
 
 /**
- * 触发点与拦截点（共 25 个）。**单一真相**是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`，
+ * 触发点与拦截点（共 27 个）。**单一真相**是 `src/engine/types.ts` 的 `SKILL_TRIGGERS`，
  * loader 只接受这里的字符串，写错会被静默丢弃（`npm run generals:check` 会报出来）。
  *
  * - 事件类：`prepare_phase_start` / `turn_start` / `before_draw` / `before_damage` / `after_damage` /
@@ -134,7 +134,8 @@ export type CardOrigin = "hand" | "treasure" | "equip" | "deck";
  *   `card_given`（把牌交给其他角色时）/
  *   `game_start`（对局开始时，每名玩家各发一次）/
  *   `hp_lost`（失去体力时，与"受到伤害"不同）/
- *   `pindian_resolved`（拼点结算后，拼点牌已交给赢家）
+ *   `pindian_resolved`（拼点结算后，拼点牌已交给赢家）/
+ *   `death`（角色阵亡后、击杀奖惩之前；`actor` 为阵亡者，`source` 为击杀者或 null）
  * - 拦截类：`judgment` / `slash_targeted` / `hand_card_lost` / `equip_lost` /
  *   `card_used` / `peach_save` / `discard_phase_start` / `end_phase_start` / `provide_response` /
  *   `slash_additional_targets`（【杀】目标已定、结算之前；钩子可往 `targets` 里追加目标）
@@ -165,7 +166,8 @@ export type SkillTrigger =
   | "card_given"
   | "game_start"
   | "hp_lost"
-  | "pindian_resolved";
+  | "pindian_resolved"
+  | "death";
 
 export type SkillKind = "active" | "triggered" | "conversion" | "passive" | "lord";
 
@@ -245,6 +247,8 @@ export type GeneralDefinition = {
 export type SkillRules = {
   /** 计算距离时 -N（求和）。 */
   distanceDelta?: number;
+  /** Phase 12：其他角色计算与持有者的距离时 +N（求和；飞影）。 */
+  incomingDistanceDelta?: number;
   /** 使用受距离限制的锦囊无距离限制（OR）。 */
   trickDistanceExempt?: boolean;
   /** 出牌阶段使用【杀】无次数限制（OR）。 */
@@ -586,6 +590,8 @@ export type SkillModuleCtx = {
     options?: { kind?: SlashKind; card?: Card; fromSerpent?: boolean },
   ): Promise<string[]>;
   resolveDeaths(): Promise<string[]>;
+  /** Phase 12：直接死亡（不进濒死、不求桃；发 `death` 触发点并结算击杀奖惩，如神关羽武魂）。 */
+  killPlayer(player: Player, source: Player | null, logs: string[]): Promise<void>;
   resolveWinner(): string[];
   advanceIfCurrentPlayerDead(logs: string[]): Promise<void>;
 };
@@ -622,6 +628,8 @@ export type SkillModule = {
   conversions?: SkillConversion[];
   /** 手牌上限的运行时修正（**纯函数**，只读传入的 player）。 */
   handLimit?(player: Player): number;
+  /** Phase 12：运行时距离修正（纯函数；正数 = 计算与其他角色的距离 -N），与 rules.distanceDelta 求和。 */
+  distanceDelta?(player: Player): number;
   canUse?(ctx: SkillModuleCtx, player: Player): boolean;
   getTargets?(ctx: SkillModuleCtx, player: Player): string[];
   play?(ctx: SkillModuleCtx, player: Player, targetId?: string): Promise<string[]>;
